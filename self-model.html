@@ -1,0 +1,961 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src 'self' data:; font-src 'self' data:; connect-src 'none'; object-src 'none'; base-uri 'none'; form-action 'none';" />
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 18 18'%3E%3Crect x='1' y='1' width='16' height='16' fill='%23031218' stroke='%2335dcff'/%3E%3Cpath d='M5 9h8M9 5v8' stroke='%2335dcff' stroke-width='2'/%3E%3C/svg%3E" />
+<title>Blood Explorer</title>
+<style>
+  :root {
+    color-scheme: dark;
+    --void: #05070b;
+    --bg: #05070b;
+    --bg-pane: #070b12;
+    --bg-canvas: #05070b;
+    --bg-card: #0b121c;
+    --bg-card-active: #0a1c28;
+    --border: #162433;
+    --border-strong: #24384c;
+    --hairline: rgba(53, 220, 255, 0.18);
+    --text: #d7e6f2;
+    --text-bright: #f4fbff;
+    --text-muted: #8aa4b8;
+    --text-dim: #5d7388;
+    --cyan: #35dcff;
+    --cyan-soft: #8becff;
+    --emerald: #3dffb0;
+    --crimson: #ff3d6e;
+    --magenta: #ff5ad1;
+    --amber: #ffb020;
+    --accent: #35dcff;
+    --proved-bg: rgba(16, 64, 46, 0.72); --proved-fg: #3dffb0; --proved-bd: rgba(61, 255, 176, 0.55);
+    --violated-bg: rgba(72, 12, 32, 0.78); --violated-fg: #ff5d86; --violated-bd: rgba(255, 61, 110, 0.62);
+    --bounded-bg: rgba(64, 42, 8, 0.78); --bounded-fg: #ffb020; --bounded-bd: rgba(255, 176, 32, 0.55);
+    --unknown-bg: #101820; --unknown-fg: #8aa4b8; --unknown-bd: #24384c;
+    --mono: ui-monospace, SFMono-Regular, Menlo, Consolas, "Liberation Mono", monospace;
+  }
+  * { box-sizing: border-box; }
+  html, body {
+    margin: 0; padding: 0; height: 100%; width: 100%;
+    background: var(--void); color: var(--text);
+    font-family: ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+    font-size: 13px; overflow: hidden;
+  }
+  #app { display: flex; flex-direction: column; height: 100vh; width: 100vw; }
+  header {
+    display: flex; align-items: center; justify-content: space-between; gap: 12px;
+    padding: 9px 14px;
+    background: linear-gradient(180deg, #0a121c 0%, #070b12 100%);
+    border-bottom: 1px solid rgba(53, 220, 255, 0.22);
+    box-shadow: 0 1px 0 rgba(53, 220, 255, 0.06), 0 8px 24px rgba(0, 0, 0, 0.35);
+    flex-shrink: 0;
+  }
+  .brand { display: flex; align-items: center; gap: 10px; min-width: 0; }
+  .brand-mark {
+    width: 18px; height: 18px; flex-shrink: 0;
+    border: 1px solid var(--cyan);
+    background:
+      linear-gradient(var(--cyan), var(--cyan)) center/8px 2px no-repeat,
+      linear-gradient(var(--cyan), var(--cyan)) center/2px 8px no-repeat,
+      #031218;
+    box-shadow: 0 0 10px rgba(53, 220, 255, 0.55), inset 0 0 6px rgba(53, 220, 255, 0.25);
+  }
+  .brand h1 {
+    margin: 0; font-size: 13px; font-weight: 700; color: var(--text-bright);
+    letter-spacing: 0.12em; text-transform: uppercase; font-family: var(--mono);
+    white-space: nowrap;
+  }
+  .meta { font-size: 11px; color: var(--text-muted); font-family: var(--mono); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .toolbar { display: flex; align-items: center; gap: 8px; }
+  button, .btn {
+    background: #081018; color: var(--text); border: 1px solid var(--border-strong);
+    border-radius: 2px; padding: 5px 10px; font-size: 11px; cursor: pointer;
+    font-family: var(--mono); letter-spacing: 0.04em;
+  }
+  button:hover:not(:disabled) { border-color: var(--cyan); color: var(--cyan-soft); box-shadow: 0 0 10px rgba(53, 220, 255, 0.22); }
+  button:disabled { opacity: 0.4; cursor: not-allowed; }
+  button:focus-visible { outline: 1px solid var(--cyan); outline-offset: 2px; }
+  button.active { background: rgba(72, 12, 32, 0.85); border-color: var(--crimson); color: #ffb3c6; box-shadow: 0 0 12px rgba(255, 61, 110, 0.28); }
+
+  main {
+    display: grid; grid-template-columns: 270px 1fr 330px;
+    flex: 1; min-height: 0; overflow: hidden;
+  }
+  .pane {
+    overflow-y: auto; padding: 12px;
+    background:
+      linear-gradient(180deg, rgba(53, 220, 255, 0.03), transparent 80px),
+      var(--bg-pane);
+  }
+  .pane-left { border-right: 1px solid rgba(53, 220, 255, 0.16); }
+  .pane-right { border-left: 1px solid rgba(53, 220, 255, 0.16); }
+  .pane-title {
+    display: flex; justify-content: space-between; align-items: center;
+    font-weight: 700; font-size: 10px; color: var(--cyan-soft);
+    text-transform: uppercase; letter-spacing: 0.16em; margin-bottom: 10px;
+    font-family: var(--mono);
+  }
+
+  .scenario-btn {
+    width: 100%; text-align: left; padding: 9px 10px 9px 12px; margin-bottom: 8px;
+    border-radius: 2px; border: 1px solid #1a2c3e; background: #0a111a;
+    color: var(--text); cursor: pointer; display: block; position: relative;
+    box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.03);
+  }
+  .scenario-btn.selected {
+    border-color: rgba(53, 220, 255, 0.75);
+    background: linear-gradient(180deg, #0c2230, #08141e);
+    box-shadow: 0 0 0 1px rgba(53, 220, 255, 0.18), 0 0 16px rgba(53, 220, 255, 0.16), inset 0 1px 0 rgba(139, 236, 255, 0.18);
+  }
+  .scenario-btn.selected::before,
+  .scenario-btn.selected::after {
+    content: ""; position: absolute; width: 8px; height: 8px; pointer-events: none;
+    border-color: var(--cyan); border-style: solid;
+  }
+  .scenario-btn.selected::before { top: -1px; left: -1px; border-width: 1.5px 0 0 1.5px; }
+  .scenario-btn.selected::after { right: -1px; bottom: -1px; border-width: 0 1.5px 1.5px 0; }
+  .scenario-head { display: flex; justify-content: space-between; align-items: center; gap: 6px; }
+  .scenario-id { font-weight: 650; font-size: 12px; color: var(--text-bright); word-break: break-word; font-family: var(--mono); }
+  .scenario-sub { font-size: 11px; color: var(--text-muted); margin-top: 4px; line-height: 1.4; }
+  .scenario-stats { font-size: 10px; color: var(--text-dim); margin-top: 5px; font-family: var(--mono); letter-spacing: 0.02em; }
+
+  .pill {
+    font-size: 9px; font-weight: 700; padding: 2px 6px; border-radius: 2px;
+    white-space: nowrap; flex-shrink: 0; letter-spacing: 0.12em;
+    font-family: var(--mono); text-transform: uppercase;
+    display: inline-flex; align-items: center; gap: 5px;
+  }
+  .pill::before {
+    content: ""; width: 6px; height: 6px; border-radius: 50%;
+    background: currentColor; box-shadow: 0 0 6px currentColor;
+  }
+  .pill-PROVED { background: var(--proved-bg); color: var(--proved-fg); border: 1px solid var(--proved-bd); }
+  .pill-VIOLATED { background: var(--violated-bg); color: var(--violated-fg); border: 1px solid var(--violated-bd); }
+  .pill-BOUNDED { background: var(--bounded-bg); color: var(--bounded-fg); border: 1px solid var(--bounded-bd); }
+  .pill-UNKNOWN { background: var(--unknown-bg); color: var(--unknown-fg); border: 1px solid var(--unknown-bd); }
+
+  .canvas-wrap {
+    position: relative; overflow: hidden;
+    background-color: #05070b;
+    background-image:
+      radial-gradient(ellipse 72% 58% at 42% 32%, rgba(53, 220, 255, 0.11), transparent 68%),
+      radial-gradient(ellipse 40% 36% at 78% 78%, rgba(255, 61, 110, 0.045), transparent 70%),
+      url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='28' height='28'%3E%3Cpath d='M14 10.5v7M10.5 14h7' stroke='%237eb6d4' stroke-opacity='0.28' stroke-width='1'/%3E%3C/svg%3E"),
+      linear-gradient(rgba(53, 220, 255, 0.075) 1px, transparent 1px),
+      linear-gradient(90deg, rgba(53, 220, 255, 0.075) 1px, transparent 1px),
+      linear-gradient(rgba(126, 182, 212, 0.045) 1px, transparent 1px),
+      linear-gradient(90deg, rgba(126, 182, 212, 0.045) 1px, transparent 1px);
+    background-size: auto, auto, 28px 28px, 112px 112px, 112px 112px, 28px 28px, 28px 28px;
+    background-position: center, center, 0 0, 0 0, 0 0, 0 0, 0 0;
+  }
+  .hud {
+    position: absolute; top: 12px; left: 12px; right: 12px; z-index: 5;
+    display: flex; align-items: center; justify-content: space-between; gap: 8px;
+    pointer-events: none;
+  }
+  .hud-group {
+    display: flex; align-items: center; gap: 6px; pointer-events: auto;
+    padding: 4px;
+    background: rgba(5, 8, 14, 0.82);
+    border: 1px solid rgba(53, 220, 255, 0.28);
+    box-shadow: 0 0 18px rgba(53, 220, 255, 0.08), 0 8px 20px rgba(0, 0, 0, 0.35);
+    backdrop-filter: blur(8px);
+  }
+  .hud-group:empty { display: none; }
+  .hud-chip {
+    padding: 3px 8px; border-radius: 1px; font-size: 10px;
+    background: transparent; color: #9ec4d8; border: 0;
+    font-family: var(--mono); letter-spacing: 0.04em;
+  }
+  .hud-zoom {
+    min-width: 42px; text-align: center; color: var(--cyan-soft);
+    font-family: var(--mono); font-size: 10px; letter-spacing: 0.06em;
+  }
+  .empty-state {
+    height: 100%; display: flex; align-items: center; justify-content: center;
+    text-align: center; color: var(--text-dim); padding: 24px;
+  }
+  .empty-card {
+    max-width: 420px; padding: 24px; border-radius: 2px;
+    border: 1px solid rgba(53, 220, 255, 0.35); background: rgba(7, 12, 20, 0.86);
+    box-shadow: 0 0 28px rgba(53, 220, 255, 0.12);
+  }
+  .empty-card h2 { margin: 0 0 8px 0; font-size: 15px; color: var(--text-bright); letter-spacing: 0.04em; }
+  .empty-card p { margin: 0 0 12px 0; color: var(--text-muted); line-height: 1.5; }
+  svg { width: 100%; height: 100%; display: block; cursor: grab; user-select: none; }
+  svg.dragging { cursor: grabbing; }
+
+  .section { margin-bottom: 16px; }
+  .stepper-controls { display: flex; align-items: center; gap: 6px; margin-bottom: 8px; }
+  .stepper-pos { margin-left: auto; font-size: 10px; color: var(--cyan-soft); font-family: var(--mono); letter-spacing: 0.06em; }
+  .step-item {
+    width: 100%; text-align: left; padding: 6px 8px; margin-bottom: 4px;
+    border-radius: 2px; border: 1px solid #1a2c3e; background: #0a111a;
+    color: var(--text); cursor: pointer; display: flex; justify-content: space-between; align-items: center; gap: 6px;
+    font-family: var(--mono); font-size: 11px;
+  }
+  .step-item.active {
+    border-color: rgba(255, 61, 110, 0.8);
+    background: linear-gradient(90deg, rgba(255, 61, 110, 0.16), rgba(20, 8, 16, 0.9));
+    color: #ffe4ec;
+    box-shadow: 0 0 12px rgba(255, 61, 110, 0.18);
+  }
+  .step-badge { font-size: 10px; color: #ff8fb0; font-family: var(--mono); }
+  .detail-box {
+    padding: 8px 10px; border-radius: 2px; font-size: 11px; line-height: 1.5;
+    background: #0a111a; border: 1px solid #1a2c3e; color: #b7c9d8;
+    margin-bottom: 10px; word-break: break-word; font-family: var(--mono);
+    box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.03);
+  }
+  .field-table { width: 100%; border-collapse: collapse; font-size: 12px; }
+  .field-table tr { border-bottom: 1px solid #142230; }
+  .field-table td { padding: 6px 6px; vertical-align: top; }
+  .field-name { font-family: var(--mono); color: #b7cde0; width: 54%; word-break: break-word; }
+  .field-val { font-family: var(--mono); color: var(--text-bright); word-break: break-word; }
+  .field-changed { background: rgba(53, 220, 255, 0.08); box-shadow: inset 2px 0 0 var(--cyan); }
+  .field-before { color: var(--text-dim); text-decoration: line-through; margin-right: 4px; }
+  .field-after { color: var(--cyan-soft); font-weight: 700; }
+
+  .drop-overlay {
+    position: fixed; inset: 0; z-index: 50; display: none;
+    align-items: center; justify-content: center;
+    background: rgba(5, 7, 11, 0.88); border: 2px dashed var(--cyan);
+    color: var(--cyan-soft); font-size: 16px; font-weight: 600; letter-spacing: 0.08em;
+    font-family: var(--mono);
+  }
+  .drop-overlay.show { display: flex; }
+  svg g[data-node-id]:focus { outline: none; }
+  svg g[data-node-id]:focus-visible rect.node-card { stroke: #8becff; stroke-width: 2; }
+
+  @media (max-width: 960px) {
+    html, body { overflow: auto; height: auto; }
+    #app { height: auto; min-height: 100vh; width: 100%; }
+    header { flex-wrap: wrap; }
+    main {
+      grid-template-columns: 1fr;
+      overflow: visible;
+    }
+    .pane-left { border-right: none; border-bottom: 1px solid rgba(53, 220, 255, 0.16); max-height: 240px; }
+    .canvas-wrap { min-height: 360px; height: 420px; }
+    .pane-right { border-left: none; border-top: 1px solid rgba(53, 220, 255, 0.16); }
+    .canvas-wrap { display: flex; flex-direction: column; }
+    .hud {
+      position: relative; top: auto; left: auto; right: auto;
+      flex-wrap: wrap; padding: 8px 8px 0; flex-shrink: 0;
+    }
+    .canvas-wrap svg { flex: 1 1 auto; min-height: 0; height: auto; }
+    .empty-state { flex: 1; }
+    .meta { white-space: normal; }
+  }
+</style>
+</head>
+<body>
+<div id="app">
+  <header>
+    <div class="brand">
+      <span class="brand-mark" aria-hidden="true"></span>
+      <h1>Blood Explorer</h1>
+      <span id="pkg-meta" class="meta">Drop a blood-explorer JSON file to inspect</span>
+    </div>
+    <div class="toolbar">
+      <input id="file-input" type="file" accept=".json,application/json" style="display:none" />
+      <button id="open-btn" type="button">Open JSON</button>
+    </div>
+  </header>
+  <main>
+    <aside class="pane pane-left">
+      <div class="pane-title">
+        <span>Scenarios</span>
+        <span id="scenario-count" style="color: var(--text-dim); font-weight: 500;"></span>
+      </div>
+      <div id="scenario-list"></div>
+    </aside>
+
+    <section class="canvas-wrap">
+      <div class="hud">
+        <div class="hud-group">
+          <span id="verdict-badge" class="pill" style="display:none"></span>
+          <span id="graph-stats" class="hud-chip" style="display:none"></span>
+        </div>
+        <div class="hud-group">
+          <button id="trace-only-btn" type="button" style="display:none">Trace Only</button>
+          <button id="zoom-out-btn" type="button" aria-label="Zoom out">-</button>
+          <span id="zoom-level" class="hud-zoom">100%</span>
+          <button id="zoom-in-btn" type="button" aria-label="Zoom in">+</button>
+          <button id="zoom-reset-btn" type="button">Fit</button>
+        </div>
+      </div>
+      <div id="canvas-empty" class="empty-state">
+        <div class="empty-card">
+          <h2>No exploration data loaded</h2>
+          <p>Drag and drop a JSON file generated by <code>blood-explorer</code> anywhere on this page, or click <strong>Open JSON</strong>.</p>
+        </div>
+      </div>
+      <svg id="graph-svg" style="display:none" data-blood-graph-svg>
+        <defs>
+          <marker id="arrow-normal" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="6" markerHeight="6" orient="auto">
+            <path d="M 0 1 L 10 5 L 0 9 z" fill="#4d7d96"></path>
+          </marker>
+          <marker id="arrow-trace" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto">
+            <path d="M 0 1 L 10 5 L 0 9 z" fill="#ff3d6e"></path>
+          </marker>
+          <marker id="arrow-active" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="8" markerHeight="8" orient="auto">
+            <path d="M 0 1 L 10 5 L 0 9 z" fill="#ff8fb0"></path>
+          </marker>
+          <filter id="glow-cyan" x="-50%" y="-50%" width="200%" height="200%">
+            <feGaussianBlur stdDeviation="2.6" result="b"></feGaussianBlur>
+            <feMerge><feMergeNode in="b"></feMergeNode><feMergeNode in="SourceGraphic"></feMergeNode></feMerge>
+          </filter>
+          <filter id="glow-trace" x="-50%" y="-50%" width="200%" height="200%">
+            <feGaussianBlur stdDeviation="2.8" result="b"></feGaussianBlur>
+            <feMerge><feMergeNode in="b"></feMergeNode><feMergeNode in="SourceGraphic"></feMergeNode></feMerge>
+          </filter>
+          <filter id="glow-edge" x="-40%" y="-40%" width="180%" height="180%">
+            <feGaussianBlur stdDeviation="2.2" result="b"></feGaussianBlur>
+            <feMerge><feMergeNode in="b"></feMergeNode><feMergeNode in="SourceGraphic"></feMergeNode></feMerge>
+          </filter>
+        </defs>
+        <g id="graph-viewport"></g>
+      </svg>
+    </section>
+
+    <aside class="pane pane-right">
+      <div id="right-empty" style="color: var(--text-dim); padding: 8px 2px; line-height: 1.5;">
+        Select a scenario to inspect its verdict, counterexample trace, and state fields.
+      </div>
+      <div id="right-content" style="display:none">
+        <div class="section">
+          <div class="pane-title"><span>Verdict Detail</span></div>
+          <div id="detail-box" class="detail-box"></div>
+        </div>
+        <div id="trace-section" class="section" style="display:none">
+          <div class="pane-title"><span>Counterexample Trace</span></div>
+          <div class="stepper-controls">
+            <button id="step-prev" type="button">Prev</button>
+            <button id="step-play" type="button">Play</button>
+            <button id="step-next" type="button">Next</button>
+            <span id="step-pos" class="stepper-pos"></span>
+          </div>
+          <div id="step-list"></div>
+        </div>
+        <div class="section">
+          <div class="pane-title">
+            <span>State Inspector</span>
+            <span id="inspector-node" style="color: var(--text-dim); font-weight: 500;"></span>
+          </div>
+          <table class="field-table"><tbody id="field-tbody"></tbody></table>
+        </div>
+      </div>
+    </aside>
+  </main>
+</div>
+<div id="drop-overlay" class="drop-overlay">Drop blood-explorer JSON file to load</div>
+<script id="blood-explorer-data" type="application/json">{"schemaVersion":1,"generatedAt":"2026-12-30T22:45:22.179Z","packageName":"self_model","bloodVersion":"blood 0.0.28 (#de7e0ab5, store vintage #b6a0044a)","scenarios":[{"id":"viewer_session_fixed","label":"viewer session keeps results, selection, and runs editor-only","specType":"SessionSpec","verdict":"PROVED","totalStates":6,"totalEdges":25,"durationMs":870,"detail":"PROVED (6 states, 25 edges, max depth 2)","failureId":"","traceLen":0},{"id":"viewer_session_stale_mutant","label":"stale result mutant keeps the prior result after an empty load","specType":"SessionSpec","verdict":"VIOLATED","totalStates":8,"totalEdges":12,"durationMs":831,"detail":"viewer_session_stale_mutant breaks viewer_session custom:no-stale-result after 2 steps","failureId":"viewer_session_stale_mutant viewer_session custom:no-stale-result","traceLen":3},{"id":"viewer_session_participant_mutant","label":"participant mutant lets a non-editor trigger a run","specType":"SessionSpec","verdict":"VIOLATED","totalStates":8,"totalEdges":17,"durationMs":1055,"detail":"viewer_session_participant_mutant breaks viewer_session custom:editor-only-run after 1 steps","failureId":"viewer_session_participant_mutant viewer_session custom:editor-only-run","traceLen":2},{"id":"staging_pipeline_fixed","label":"staging pipeline cleans up and extracts exact edges and initial flags","specType":"PipelineSpec","verdict":"PROVED","totalStates":11,"totalEdges":10,"durationMs":1320,"detail":"PROVED (11 states, 10 edges, max depth 5)","failureId":"","traceLen":0},{"id":"staging_pipeline_leak_mutant","label":"staging leak mutant leaves the temp dir after a staging error","specType":"PipelineSpec","verdict":"VIOLATED","totalStates":7,"totalEdges":6,"durationMs":1044,"detail":"staging_pipeline_leak_mutant breaks staging_pipeline custom:no-staging-leak after 2 steps","failureId":"staging_pipeline_leak_mutant staging_pipeline custom:no-staging-leak","traceLen":3},{"id":"staging_pipeline_edges_mutant","label":"edge mutant emits outgoing edges from the violating state","specType":"PipelineSpec","verdict":"VIOLATED","totalStates":9,"totalEdges":8,"durationMs":947,"detail":"staging_pipeline_edges_mutant breaks staging_pipeline custom:edges-within-explored after 4 steps","failureId":"staging_pipeline_edges_mutant staging_pipeline custom:edges-within-explored","traceLen":5}],"results":{"viewer_session_fixed":{"schemaVersion":1,"packageName":"self_model","scenarioId":"viewer_session_fixed","scenarioLabel":"viewer session keeps results, selection, and runs editor-only","specType":"SessionSpec","stateType":"SessionState","actionType":"SessionAction","bloodVersion":"blood 0.0.28 (#de7e0ab5, store vintage #b6a0044a)","verdict":"PROVED","detail":"PROVED (6 states, 25 edges, max depth 2)","failureId":"","stats":{"totalStates":6,"totalEdges":25,"renderedNodes":6,"renderedEdges":25,"maxDepth":2,"exhausted":true,"durationMs":870},"nodes":[{"id":0,"label":"S0 * !v_empty","fields":{"loaded":0,"shown":0,"nodes":0,"cursor":0,"has_sel":false,"trace_len":0,"participant_ran":false,"v_empty":true,"v_showing_a":false,"v_showing_b":false,"v_stale":false,"v_participant_ran":false},"depth":0,"isInitial":true,"isViolation":false,"onTrace":false,"traceSteps":[]},{"id":1,"label":"S1 !v_showing_a","fields":{"loaded":1,"shown":1,"nodes":3,"cursor":2,"has_sel":true,"trace_len":3,"participant_ran":false,"v_empty":false,"v_showing_a":true,"v_showing_b":false,"v_stale":false,"v_participant_ran":false},"depth":1,"isInitial":false,"isViolation":false,"onTrace":false,"traceSteps":[]},{"id":2,"label":"S2 !v_showing_b","fields":{"loaded":2,"shown":2,"nodes":2,"cursor":1,"has_sel":true,"trace_len":2,"participant_ran":false,"v_empty":false,"v_showing_a":false,"v_showing_b":true,"v_stale":false,"v_participant_ran":false},"depth":1,"isInitial":false,"isViolation":false,"onTrace":false,"traceSteps":[]},{"id":3,"label":"S3 !v_showing_a","fields":{"loaded":1,"shown":1,"nodes":3,"cursor":0,"has_sel":true,"trace_len":3,"participant_ran":false,"v_empty":false,"v_showing_a":true,"v_showing_b":false,"v_stale":false,"v_participant_ran":false},"depth":2,"isInitial":false,"isViolation":false,"onTrace":false,"traceSteps":[]},{"id":4,"label":"S4 !v_showing_a","fields":{"loaded":1,"shown":1,"nodes":3,"cursor":1,"has_sel":true,"trace_len":3,"participant_ran":false,"v_empty":false,"v_showing_a":true,"v_showing_b":false,"v_stale":false,"v_participant_ran":false},"depth":2,"isInitial":false,"isViolation":false,"onTrace":false,"traceSteps":[]},{"id":5,"label":"S5 !v_showing_b","fields":{"loaded":2,"shown":2,"nodes":2,"cursor":0,"has_sel":true,"trace_len":2,"participant_ran":false,"v_empty":false,"v_showing_a":false,"v_showing_b":true,"v_stale":false,"v_participant_ran":false},"depth":2,"isInitial":false,"isViolation":false,"onTrace":false,"traceSteps":[]}],"edges":[{"from":0,"to":1,"action":"Editor.LoadA","onTrace":false},{"from":0,"to":2,"action":"Editor.LoadB","onTrace":false},{"from":1,"to":2,"action":"Editor.LoadB","onTrace":false},{"from":1,"to":0,"action":"Editor.LoadEmpty","onTrace":false},{"from":1,"to":0,"action":"Editor.RunAllEmpty","onTrace":false},{"from":1,"to":3,"action":"Editor.SelectNextNode","onTrace":false},{"from":1,"to":4,"action":"Editor.StepPrev","onTrace":false},{"from":2,"to":1,"action":"Editor.LoadA","onTrace":false},{"from":2,"to":0,"action":"Editor.LoadEmpty","onTrace":false},{"from":2,"to":0,"action":"Editor.RunAllEmpty","onTrace":false},{"from":2,"to":5,"action":"Editor.SelectNextNode","onTrace":false},{"from":2,"to":5,"action":"Editor.StepPrev","onTrace":false},{"from":3,"to":2,"action":"Editor.LoadB","onTrace":false},{"from":3,"to":0,"action":"Editor.LoadEmpty","onTrace":false},{"from":3,"to":0,"action":"Editor.RunAllEmpty","onTrace":false},{"from":3,"to":4,"action":"Editor.SelectNextNode","onTrace":false},{"from":4,"to":2,"action":"Editor.LoadB","onTrace":false},{"from":4,"to":0,"action":"Editor.LoadEmpty","onTrace":false},{"from":4,"to":0,"action":"Editor.RunAllEmpty","onTrace":false},{"from":4,"to":1,"action":"Editor.SelectNextNode","onTrace":false},{"from":4,"to":3,"action":"Editor.StepPrev","onTrace":false},{"from":5,"to":1,"action":"Editor.LoadA","onTrace":false},{"from":5,"to":0,"action":"Editor.LoadEmpty","onTrace":false},{"from":5,"to":0,"action":"Editor.RunAllEmpty","onTrace":false},{"from":5,"to":2,"action":"Editor.SelectNextNode","onTrace":false}],"trace":[]},"viewer_session_stale_mutant":{"schemaVersion":1,"packageName":"self_model","scenarioId":"viewer_session_stale_mutant","scenarioLabel":"stale result mutant keeps the prior result after an empty load","specType":"SessionSpec","stateType":"SessionState","actionType":"SessionAction","bloodVersion":"blood 0.0.28 (#de7e0ab5, store vintage #b6a0044a)","verdict":"VIOLATED","detail":"viewer_session_stale_mutant breaks viewer_session custom:no-stale-result after 2 steps","failureId":"viewer_session_stale_mutant viewer_session custom:no-stale-result","stats":{"totalStates":8,"totalEdges":12,"renderedNodes":8,"renderedEdges":23,"maxDepth":2,"exhausted":false,"durationMs":831},"nodes":[{"id":0,"label":"S0 * !v_empty","fields":{"loaded":0,"shown":0,"nodes":0,"cursor":0,"has_sel":false,"trace_len":0,"participant_ran":false,"v_empty":true,"v_showing_a":false,"v_showing_b":false,"v_stale":false,"v_participant_ran":false},"depth":0,"isInitial":true,"isViolation":false,"onTrace":true,"traceSteps":[0]},{"id":1,"label":"S1 !v_showing_a","fields":{"loaded":1,"shown":1,"nodes":3,"cursor":2,"has_sel":true,"trace_len":3,"participant_ran":false,"v_empty":false,"v_showing_a":true,"v_showing_b":false,"v_stale":false,"v_participant_ran":false},"depth":1,"isInitial":false,"isViolation":false,"onTrace":true,"traceSteps":[1]},{"id":2,"label":"S2 X !v_stale","fields":{"loaded":0,"shown":1,"nodes":3,"cursor":2,"has_sel":true,"trace_len":3,"participant_ran":false,"v_empty":false,"v_showing_a":false,"v_showing_b":false,"v_stale":true,"v_participant_ran":false},"depth":2,"isInitial":false,"isViolation":true,"onTrace":true,"traceSteps":[2]},{"id":3,"label":"S3 !v_showing_b","fields":{"loaded":2,"shown":2,"nodes":2,"cursor":1,"has_sel":true,"trace_len":2,"participant_ran":false,"v_empty":false,"v_showing_a":false,"v_showing_b":true,"v_stale":false,"v_participant_ran":false},"depth":1,"isInitial":false,"isViolation":false,"onTrace":false,"traceSteps":[]},{"id":4,"label":"S4 !v_showing_a","fields":{"loaded":1,"shown":1,"nodes":3,"cursor":0,"has_sel":true,"trace_len":3,"participant_ran":false,"v_empty":false,"v_showing_a":true,"v_showing_b":false,"v_stale":false,"v_participant_ran":false},"depth":2,"isInitial":false,"isViolation":false,"onTrace":false,"traceSteps":[]},{"id":5,"label":"S5 !v_showing_a","fields":{"loaded":1,"shown":1,"nodes":3,"cursor":1,"has_sel":true,"trace_len":3,"participant_ran":false,"v_empty":false,"v_showing_a":true,"v_showing_b":false,"v_stale":false,"v_participant_ran":false},"depth":2,"isInitial":false,"isViolation":false,"onTrace":false,"traceSteps":[]},{"id":6,"label":"S6 !v_stale","fields":{"loaded":0,"shown":2,"nodes":2,"cursor":1,"has_sel":true,"trace_len":2,"participant_ran":false,"v_empty":false,"v_showing_a":false,"v_showing_b":false,"v_stale":true,"v_participant_ran":false},"depth":2,"isInitial":false,"isViolation":false,"onTrace":false,"traceSteps":[]},{"id":7,"label":"S7 !v_showing_b","fields":{"loaded":2,"shown":2,"nodes":2,"cursor":0,"has_sel":true,"trace_len":2,"participant_ran":false,"v_empty":false,"v_showing_a":false,"v_showing_b":true,"v_stale":false,"v_participant_ran":false},"depth":2,"isInitial":false,"isViolation":false,"onTrace":false,"traceSteps":[]}],"edges":[{"from":0,"to":1,"action":"Editor.LoadA","onTrace":true,"traceStep":1},{"from":0,"to":3,"action":"Editor.LoadB","onTrace":false},{"from":1,"to":3,"action":"Editor.LoadB","onTrace":false},{"from":1,"to":2,"action":"Editor.LoadEmpty","onTrace":true,"traceStep":2},{"from":1,"to":2,"action":"Editor.RunAllEmpty","onTrace":false},{"from":1,"to":4,"action":"Editor.SelectNextNode","onTrace":false},{"from":1,"to":5,"action":"Editor.StepPrev","onTrace":false},{"from":3,"to":1,"action":"Editor.LoadA","onTrace":false},{"from":3,"to":6,"action":"Editor.LoadEmpty","onTrace":false},{"from":3,"to":6,"action":"Editor.RunAllEmpty","onTrace":false},{"from":3,"to":7,"action":"Editor.SelectNextNode","onTrace":false},{"from":3,"to":7,"action":"Editor.StepPrev","onTrace":false},{"from":4,"to":3,"action":"Editor.LoadB","onTrace":false},{"from":4,"to":5,"action":"Editor.SelectNextNode","onTrace":false},{"from":5,"to":3,"action":"Editor.LoadB","onTrace":false},{"from":5,"to":1,"action":"Editor.SelectNextNode","onTrace":false},{"from":5,"to":4,"action":"Editor.StepPrev","onTrace":false},{"from":6,"to":1,"action":"Editor.LoadA","onTrace":false},{"from":6,"to":3,"action":"Editor.LoadB","onTrace":false},{"from":6,"to":6,"action":"Editor.LoadEmpty","onTrace":false},{"from":6,"to":6,"action":"Editor.RunAllEmpty","onTrace":false},{"from":7,"to":1,"action":"Editor.LoadA","onTrace":false},{"from":7,"to":3,"action":"Editor.SelectNextNode","onTrace":false}],"trace":[{"step":0,"action":null,"nodeId":0,"label":"S0 * !v_empty","fields":{"loaded":0,"shown":0,"nodes":0,"cursor":0,"has_sel":false,"trace_len":0,"participant_ran":false,"v_empty":true,"v_showing_a":false,"v_showing_b":false,"v_stale":false,"v_participant_ran":false},"changedFields":[]},{"step":1,"action":"Editor.LoadA","nodeId":1,"label":"S1 !v_showing_a","fields":{"loaded":1,"shown":1,"nodes":3,"cursor":2,"has_sel":true,"trace_len":3,"participant_ran":false,"v_empty":false,"v_showing_a":true,"v_showing_b":false,"v_stale":false,"v_participant_ran":false},"changedFields":[{"field":"loaded","before":0,"after":1},{"field":"shown","before":0,"after":1},{"field":"nodes","before":0,"after":3},{"field":"cursor","before":0,"after":2},{"field":"has_sel","before":false,"after":true},{"field":"trace_len","before":0,"after":3},{"field":"v_empty","before":true,"after":false},{"field":"v_showing_a","before":false,"after":true}]},{"step":2,"action":"Editor.LoadEmpty","nodeId":2,"label":"S2 X !v_stale","fields":{"loaded":0,"shown":1,"nodes":3,"cursor":2,"has_sel":true,"trace_len":3,"participant_ran":false,"v_empty":false,"v_showing_a":false,"v_showing_b":false,"v_stale":true,"v_participant_ran":false},"changedFields":[{"field":"loaded","before":1,"after":0},{"field":"v_showing_a","before":true,"after":false},{"field":"v_stale","before":false,"after":true}]}]},"viewer_session_participant_mutant":{"schemaVersion":1,"packageName":"self_model","scenarioId":"viewer_session_participant_mutant","scenarioLabel":"participant mutant lets a non-editor trigger a run","specType":"SessionSpec","stateType":"SessionState","actionType":"SessionAction","bloodVersion":"blood 0.0.28 (#de7e0ab5, store vintage #b6a0044a)","verdict":"VIOLATED","detail":"viewer_session_participant_mutant breaks viewer_session custom:editor-only-run after 1 steps","failureId":"viewer_session_participant_mutant viewer_session custom:editor-only-run","stats":{"totalStates":8,"totalEdges":17,"renderedNodes":8,"renderedEdges":38,"maxDepth":2,"exhausted":false,"durationMs":1055},"nodes":[{"id":0,"label":"S0 * !v_empty","fields":{"loaded":0,"shown":0,"nodes":0,"cursor":0,"has_sel":false,"trace_len":0,"participant_ran":false,"v_empty":true,"v_showing_a":false,"v_showing_b":false,"v_stale":false,"v_participant_ran":false},"depth":0,"isInitial":true,"isViolation":false,"onTrace":true,"traceSteps":[0]},{"id":1,"label":"S1 X !v_participant_ran","fields":{"loaded":1,"shown":1,"nodes":3,"cursor":2,"has_sel":true,"trace_len":3,"participant_ran":true,"v_empty":false,"v_showing_a":false,"v_showing_b":false,"v_stale":false,"v_participant_ran":true},"depth":1,"isInitial":false,"isViolation":true,"onTrace":true,"traceSteps":[1]},{"id":2,"label":"S2 !v_showing_a","fields":{"loaded":1,"shown":1,"nodes":3,"cursor":2,"has_sel":true,"trace_len":3,"participant_ran":false,"v_empty":false,"v_showing_a":true,"v_showing_b":false,"v_stale":false,"v_participant_ran":false},"depth":1,"isInitial":false,"isViolation":false,"onTrace":false,"traceSteps":[]},{"id":3,"label":"S3 !v_showing_b","fields":{"loaded":2,"shown":2,"nodes":2,"cursor":1,"has_sel":true,"trace_len":2,"participant_ran":false,"v_empty":false,"v_showing_a":false,"v_showing_b":true,"v_stale":false,"v_participant_ran":false},"depth":1,"isInitial":false,"isViolation":false,"onTrace":false,"traceSteps":[]},{"id":4,"label":"S4 !v_showing_a","fields":{"loaded":1,"shown":1,"nodes":3,"cursor":0,"has_sel":true,"trace_len":3,"participant_ran":false,"v_empty":false,"v_showing_a":true,"v_showing_b":false,"v_stale":false,"v_participant_ran":false},"depth":2,"isInitial":false,"isViolation":false,"onTrace":false,"traceSteps":[]},{"id":5,"label":"S5 !v_showing_a","fields":{"loaded":1,"shown":1,"nodes":3,"cursor":1,"has_sel":true,"trace_len":3,"participant_ran":false,"v_empty":false,"v_showing_a":true,"v_showing_b":false,"v_stale":false,"v_participant_ran":false},"depth":2,"isInitial":false,"isViolation":false,"onTrace":false,"traceSteps":[]},{"id":6,"label":"S6 !v_participant_ran","fields":{"loaded":0,"shown":0,"nodes":0,"cursor":0,"has_sel":false,"trace_len":0,"participant_ran":true,"v_empty":false,"v_showing_a":false,"v_showing_b":false,"v_stale":false,"v_participant_ran":true},"depth":2,"isInitial":false,"isViolation":false,"onTrace":false,"traceSteps":[]},{"id":7,"label":"S7 !v_showing_b","fields":{"loaded":2,"shown":2,"nodes":2,"cursor":0,"has_sel":true,"trace_len":2,"participant_ran":false,"v_empty":false,"v_showing_a":false,"v_showing_b":true,"v_stale":false,"v_participant_ran":false},"depth":2,"isInitial":false,"isViolation":false,"onTrace":false,"traceSteps":[]}],"edges":[{"from":0,"to":2,"action":"Editor.LoadA","onTrace":false},{"from":0,"to":3,"action":"Editor.LoadB","onTrace":false},{"from":0,"to":1,"action":"Participant.RunA","onTrace":true,"traceStep":1},{"from":2,"to":3,"action":"Editor.LoadB","onTrace":false},{"from":2,"to":0,"action":"Editor.LoadEmpty","onTrace":false},{"from":2,"to":0,"action":"Editor.RunAllEmpty","onTrace":false},{"from":2,"to":4,"action":"Editor.SelectNextNode","onTrace":false},{"from":2,"to":5,"action":"Editor.StepPrev","onTrace":false},{"from":2,"to":1,"action":"Participant.RunA","onTrace":false},{"from":2,"to":6,"action":"Participant.LoadEmpty","onTrace":false},{"from":3,"to":2,"action":"Editor.LoadA","onTrace":false},{"from":3,"to":0,"action":"Editor.LoadEmpty","onTrace":false},{"from":3,"to":0,"action":"Editor.RunAllEmpty","onTrace":false},{"from":3,"to":7,"action":"Editor.SelectNextNode","onTrace":false},{"from":3,"to":7,"action":"Editor.StepPrev","onTrace":false},{"from":3,"to":1,"action":"Participant.RunA","onTrace":false},{"from":3,"to":6,"action":"Participant.LoadEmpty","onTrace":false},{"from":4,"to":3,"action":"Editor.LoadB","onTrace":false},{"from":4,"to":0,"action":"Editor.LoadEmpty","onTrace":false},{"from":4,"to":0,"action":"Editor.RunAllEmpty","onTrace":false},{"from":4,"to":5,"action":"Editor.SelectNextNode","onTrace":false},{"from":4,"to":1,"action":"Participant.RunA","onTrace":false},{"from":4,"to":6,"action":"Participant.LoadEmpty","onTrace":false},{"from":5,"to":3,"action":"Editor.LoadB","onTrace":false},{"from":5,"to":0,"action":"Editor.LoadEmpty","onTrace":false},{"from":5,"to":0,"action":"Editor.RunAllEmpty","onTrace":false},{"from":5,"to":2,"action":"Editor.SelectNextNode","onTrace":false},{"from":5,"to":4,"action":"Editor.StepPrev","onTrace":false},{"from":5,"to":1,"action":"Participant.RunA","onTrace":false},{"from":5,"to":6,"action":"Participant.LoadEmpty","onTrace":false},{"from":6,"to":1,"action":"Editor.LoadA","onTrace":false},{"from":6,"to":1,"action":"Participant.RunA","onTrace":false},{"from":7,"to":2,"action":"Editor.LoadA","onTrace":false},{"from":7,"to":0,"action":"Editor.LoadEmpty","onTrace":false},{"from":7,"to":0,"action":"Editor.RunAllEmpty","onTrace":false},{"from":7,"to":3,"action":"Editor.SelectNextNode","onTrace":false},{"from":7,"to":1,"action":"Participant.RunA","onTrace":false},{"from":7,"to":6,"action":"Participant.LoadEmpty","onTrace":false}],"trace":[{"step":0,"action":null,"nodeId":0,"label":"S0 * !v_empty","fields":{"loaded":0,"shown":0,"nodes":0,"cursor":0,"has_sel":false,"trace_len":0,"participant_ran":false,"v_empty":true,"v_showing_a":false,"v_showing_b":false,"v_stale":false,"v_participant_ran":false},"changedFields":[]},{"step":1,"action":"Participant.RunA","nodeId":1,"label":"S1 X !v_participant_ran","fields":{"loaded":1,"shown":1,"nodes":3,"cursor":2,"has_sel":true,"trace_len":3,"participant_ran":true,"v_empty":false,"v_showing_a":false,"v_showing_b":false,"v_stale":false,"v_participant_ran":true},"changedFields":[{"field":"loaded","before":0,"after":1},{"field":"shown","before":0,"after":1},{"field":"nodes","before":0,"after":3},{"field":"cursor","before":0,"after":2},{"field":"has_sel","before":false,"after":true},{"field":"trace_len","before":0,"after":3},{"field":"participant_ran","before":false,"after":true},{"field":"v_empty","before":true,"after":false},{"field":"v_participant_ran","before":false,"after":true}]}]},"staging_pipeline_fixed":{"schemaVersion":1,"packageName":"self_model","scenarioId":"staging_pipeline_fixed","scenarioLabel":"staging pipeline cleans up and extracts exact edges and initial flags","specType":"PipelineSpec","stateType":"PipelineState","actionType":"PipelineAction","bloodVersion":"blood 0.0.28 (#de7e0ab5, store vintage #b6a0044a)","verdict":"PROVED","detail":"PROVED (11 states, 10 edges, max depth 5)","failureId":"","stats":{"totalStates":11,"totalEdges":10,"renderedNodes":11,"renderedEdges":10,"maxDepth":5,"exhausted":true,"durationMs":1320},"nodes":[{"id":0,"label":"S0 * !v_idle","fields":{"phase":0,"stage_dir":false,"outcome":0,"extracted":false,"violating":false,"dup_inits":false,"total_edges":0,"rendered_edges":0,"edges_from_violation":false,"init_flags_exact":true,"v_idle":true,"v_created":false,"v_staged":false,"v_explored":false,"v_done_ok":false,"v_stage_error":false,"v_build_error":false,"v_leak":false,"v_bad_edges":false,"v_dup_inits":false},"depth":0,"isInitial":true,"isViolation":false,"onTrace":false,"traceSteps":[]},{"id":1,"label":"S1 !v_created","fields":{"phase":1,"stage_dir":true,"outcome":0,"extracted":false,"violating":false,"dup_inits":false,"total_edges":0,"rendered_edges":0,"edges_from_violation":false,"init_flags_exact":true,"v_idle":false,"v_created":true,"v_staged":false,"v_explored":false,"v_done_ok":false,"v_stage_error":false,"v_build_error":false,"v_leak":false,"v_bad_edges":false,"v_dup_inits":false},"depth":1,"isInitial":false,"isViolation":false,"onTrace":false,"traceSteps":[]},{"id":2,"label":"S2 !v_staged","fields":{"phase":2,"stage_dir":true,"outcome":0,"extracted":false,"violating":false,"dup_inits":false,"total_edges":0,"rendered_edges":0,"edges_from_violation":false,"init_flags_exact":true,"v_idle":false,"v_created":false,"v_staged":true,"v_explored":false,"v_done_ok":false,"v_stage_error":false,"v_build_error":false,"v_leak":false,"v_bad_edges":false,"v_dup_inits":false},"depth":2,"isInitial":false,"isViolation":false,"onTrace":false,"traceSteps":[]},{"id":3,"label":"S3 !v_stage_error","fields":{"phase":4,"stage_dir":false,"outcome":2,"extracted":false,"violating":false,"dup_inits":false,"total_edges":0,"rendered_edges":0,"edges_from_violation":false,"init_flags_exact":true,"v_idle":false,"v_created":false,"v_staged":false,"v_explored":false,"v_done_ok":false,"v_stage_error":true,"v_build_error":false,"v_leak":false,"v_bad_edges":false,"v_dup_inits":false},"depth":2,"isInitial":false,"isViolation":false,"onTrace":false,"traceSteps":[]},{"id":4,"label":"S4 !v_build_error","fields":{"phase":4,"stage_dir":false,"outcome":3,"extracted":false,"violating":false,"dup_inits":false,"total_edges":0,"rendered_edges":0,"edges_from_violation":false,"init_flags_exact":true,"v_idle":false,"v_created":false,"v_staged":false,"v_explored":false,"v_done_ok":false,"v_stage_error":false,"v_build_error":true,"v_leak":false,"v_bad_edges":false,"v_dup_inits":false},"depth":3,"isInitial":false,"isViolation":false,"onTrace":false,"traceSteps":[]},{"id":5,"label":"S5 !v_explored","fields":{"phase":3,"stage_dir":true,"outcome":1,"extracted":false,"violating":false,"dup_inits":false,"total_edges":0,"rendered_edges":0,"edges_from_violation":false,"init_flags_exact":true,"v_idle":false,"v_created":false,"v_staged":false,"v_explored":true,"v_done_ok":false,"v_stage_error":false,"v_build_error":false,"v_leak":false,"v_bad_edges":false,"v_dup_inits":false},"depth":3,"isInitial":false,"isViolation":false,"onTrace":false,"traceSteps":[]},{"id":6,"label":"S6 !v_dup_inits","fields":{"phase":3,"stage_dir":true,"outcome":1,"extracted":false,"violating":false,"dup_inits":true,"total_edges":0,"rendered_edges":0,"edges_from_violation":false,"init_flags_exact":true,"v_idle":false,"v_created":false,"v_staged":false,"v_explored":false,"v_done_ok":false,"v_stage_error":false,"v_build_error":false,"v_leak":false,"v_bad_edges":false,"v_dup_inits":true},"depth":3,"isInitial":false,"isViolation":false,"onTrace":false,"traceSteps":[]},{"id":7,"label":"S7 !v_explored","fields":{"phase":3,"stage_dir":true,"outcome":1,"extracted":true,"violating":true,"dup_inits":false,"total_edges":8,"rendered_edges":8,"edges_from_violation":false,"init_flags_exact":true,"v_idle":false,"v_created":false,"v_staged":false,"v_explored":true,"v_done_ok":false,"v_stage_error":false,"v_build_error":false,"v_leak":false,"v_bad_edges":false,"v_dup_inits":false},"depth":4,"isInitial":false,"isViolation":false,"onTrace":false,"traceSteps":[]},{"id":8,"label":"S8 !v_dup_inits","fields":{"phase":3,"stage_dir":true,"outcome":1,"extracted":true,"violating":true,"dup_inits":true,"total_edges":8,"rendered_edges":8,"edges_from_violation":false,"init_flags_exact":true,"v_idle":false,"v_created":false,"v_staged":false,"v_explored":false,"v_done_ok":false,"v_stage_error":false,"v_build_error":false,"v_leak":false,"v_bad_edges":false,"v_dup_inits":true},"depth":4,"isInitial":false,"isViolation":false,"onTrace":false,"traceSteps":[]},{"id":9,"label":"S9 !v_done_ok","fields":{"phase":4,"stage_dir":false,"outcome":1,"extracted":true,"violating":true,"dup_inits":false,"total_edges":8,"rendered_edges":8,"edges_from_violation":false,"init_flags_exact":true,"v_idle":false,"v_created":false,"v_staged":false,"v_explored":false,"v_done_ok":true,"v_stage_error":false,"v_build_error":false,"v_leak":false,"v_bad_edges":false,"v_dup_inits":false},"depth":5,"isInitial":false,"isViolation":false,"onTrace":false,"traceSteps":[]},{"id":10,"label":"S10 !v_done_ok","fields":{"phase":4,"stage_dir":false,"outcome":1,"extracted":true,"violating":true,"dup_inits":true,"total_edges":8,"rendered_edges":8,"edges_from_violation":false,"init_flags_exact":true,"v_idle":false,"v_created":false,"v_staged":false,"v_explored":false,"v_done_ok":true,"v_stage_error":false,"v_build_error":false,"v_leak":false,"v_bad_edges":false,"v_dup_inits":false},"depth":5,"isInitial":false,"isViolation":false,"onTrace":false,"traceSteps":[]}],"edges":[{"from":0,"to":1,"action":"Stage.CreateDir","onTrace":false},{"from":1,"to":2,"action":"Stage.CopyFiles","onTrace":false},{"from":1,"to":3,"action":"Stage.Error","onTrace":false},{"from":2,"to":4,"action":"Build.Error","onTrace":false},{"from":2,"to":5,"action":"Run.Ok","onTrace":false},{"from":2,"to":6,"action":"Run.OkDupInits","onTrace":false},{"from":5,"to":7,"action":"Graph.Extract","onTrace":false},{"from":6,"to":8,"action":"Graph.Extract","onTrace":false},{"from":7,"to":9,"action":"Stage.Cleanup","onTrace":false},{"from":8,"to":10,"action":"Stage.Cleanup","onTrace":false}],"trace":[]},"staging_pipeline_leak_mutant":{"schemaVersion":1,"packageName":"self_model","scenarioId":"staging_pipeline_leak_mutant","scenarioLabel":"staging leak mutant leaves the temp dir after a staging error","specType":"PipelineSpec","stateType":"PipelineState","actionType":"PipelineAction","bloodVersion":"blood 0.0.28 (#de7e0ab5, store vintage #b6a0044a)","verdict":"VIOLATED","detail":"staging_pipeline_leak_mutant breaks staging_pipeline custom:no-staging-leak after 2 steps","failureId":"staging_pipeline_leak_mutant staging_pipeline custom:no-staging-leak","stats":{"totalStates":7,"totalEdges":6,"renderedNodes":7,"renderedEdges":6,"maxDepth":3,"exhausted":false,"durationMs":1044},"nodes":[{"id":0,"label":"S0 * !v_idle","fields":{"phase":0,"stage_dir":false,"outcome":0,"extracted":false,"violating":false,"dup_inits":false,"total_edges":0,"rendered_edges":0,"edges_from_violation":false,"init_flags_exact":true,"v_idle":true,"v_created":false,"v_staged":false,"v_explored":false,"v_done_ok":false,"v_stage_error":false,"v_build_error":false,"v_leak":false,"v_bad_edges":false,"v_dup_inits":false},"depth":0,"isInitial":true,"isViolation":false,"onTrace":true,"traceSteps":[0]},{"id":1,"label":"S1 !v_created","fields":{"phase":1,"stage_dir":true,"outcome":0,"extracted":false,"violating":false,"dup_inits":false,"total_edges":0,"rendered_edges":0,"edges_from_violation":false,"init_flags_exact":true,"v_idle":false,"v_created":true,"v_staged":false,"v_explored":false,"v_done_ok":false,"v_stage_error":false,"v_build_error":false,"v_leak":false,"v_bad_edges":false,"v_dup_inits":false},"depth":1,"isInitial":false,"isViolation":false,"onTrace":true,"traceSteps":[1]},{"id":2,"label":"S2 X !v_leak","fields":{"phase":4,"stage_dir":true,"outcome":2,"extracted":false,"violating":false,"dup_inits":false,"total_edges":0,"rendered_edges":0,"edges_from_violation":false,"init_flags_exact":true,"v_idle":false,"v_created":false,"v_staged":false,"v_explored":false,"v_done_ok":false,"v_stage_error":false,"v_build_error":false,"v_leak":true,"v_bad_edges":false,"v_dup_inits":false},"depth":2,"isInitial":false,"isViolation":true,"onTrace":true,"traceSteps":[2]},{"id":3,"label":"S3 !v_staged","fields":{"phase":2,"stage_dir":true,"outcome":0,"extracted":false,"violating":false,"dup_inits":false,"total_edges":0,"rendered_edges":0,"edges_from_violation":false,"init_flags_exact":true,"v_idle":false,"v_created":false,"v_staged":true,"v_explored":false,"v_done_ok":false,"v_stage_error":false,"v_build_error":false,"v_leak":false,"v_bad_edges":false,"v_dup_inits":false},"depth":2,"isInitial":false,"isViolation":false,"onTrace":false,"traceSteps":[]},{"id":4,"label":"S4 !v_build_error","fields":{"phase":4,"stage_dir":false,"outcome":3,"extracted":false,"violating":false,"dup_inits":false,"total_edges":0,"rendered_edges":0,"edges_from_violation":false,"init_flags_exact":true,"v_idle":false,"v_created":false,"v_staged":false,"v_explored":false,"v_done_ok":false,"v_stage_error":false,"v_build_error":true,"v_leak":false,"v_bad_edges":false,"v_dup_inits":false},"depth":3,"isInitial":false,"isViolation":false,"onTrace":false,"traceSteps":[]},{"id":5,"label":"S5 !v_explored","fields":{"phase":3,"stage_dir":true,"outcome":1,"extracted":false,"violating":false,"dup_inits":false,"total_edges":0,"rendered_edges":0,"edges_from_violation":false,"init_flags_exact":true,"v_idle":false,"v_created":false,"v_staged":false,"v_explored":true,"v_done_ok":false,"v_stage_error":false,"v_build_error":false,"v_leak":false,"v_bad_edges":false,"v_dup_inits":false},"depth":3,"isInitial":false,"isViolation":false,"onTrace":false,"traceSteps":[]},{"id":6,"label":"S6 !v_dup_inits","fields":{"phase":3,"stage_dir":true,"outcome":1,"extracted":false,"violating":false,"dup_inits":true,"total_edges":0,"rendered_edges":0,"edges_from_violation":false,"init_flags_exact":true,"v_idle":false,"v_created":false,"v_staged":false,"v_explored":false,"v_done_ok":false,"v_stage_error":false,"v_build_error":false,"v_leak":false,"v_bad_edges":false,"v_dup_inits":true},"depth":3,"isInitial":false,"isViolation":false,"onTrace":false,"traceSteps":[]}],"edges":[{"from":0,"to":1,"action":"Stage.CreateDir","onTrace":true,"traceStep":1},{"from":1,"to":3,"action":"Stage.CopyFiles","onTrace":false},{"from":1,"to":2,"action":"Stage.Error","onTrace":true,"traceStep":2},{"from":3,"to":4,"action":"Build.Error","onTrace":false},{"from":3,"to":5,"action":"Run.Ok","onTrace":false},{"from":3,"to":6,"action":"Run.OkDupInits","onTrace":false}],"trace":[{"step":0,"action":null,"nodeId":0,"label":"S0 * !v_idle","fields":{"phase":0,"stage_dir":false,"outcome":0,"extracted":false,"violating":false,"dup_inits":false,"total_edges":0,"rendered_edges":0,"edges_from_violation":false,"init_flags_exact":true,"v_idle":true,"v_created":false,"v_staged":false,"v_explored":false,"v_done_ok":false,"v_stage_error":false,"v_build_error":false,"v_leak":false,"v_bad_edges":false,"v_dup_inits":false},"changedFields":[]},{"step":1,"action":"Stage.CreateDir","nodeId":1,"label":"S1 !v_created","fields":{"phase":1,"stage_dir":true,"outcome":0,"extracted":false,"violating":false,"dup_inits":false,"total_edges":0,"rendered_edges":0,"edges_from_violation":false,"init_flags_exact":true,"v_idle":false,"v_created":true,"v_staged":false,"v_explored":false,"v_done_ok":false,"v_stage_error":false,"v_build_error":false,"v_leak":false,"v_bad_edges":false,"v_dup_inits":false},"changedFields":[{"field":"phase","before":0,"after":1},{"field":"stage_dir","before":false,"after":true},{"field":"v_idle","before":true,"after":false},{"field":"v_created","before":false,"after":true}]},{"step":2,"action":"Stage.Error","nodeId":2,"label":"S2 X !v_leak","fields":{"phase":4,"stage_dir":true,"outcome":2,"extracted":false,"violating":false,"dup_inits":false,"total_edges":0,"rendered_edges":0,"edges_from_violation":false,"init_flags_exact":true,"v_idle":false,"v_created":false,"v_staged":false,"v_explored":false,"v_done_ok":false,"v_stage_error":false,"v_build_error":false,"v_leak":true,"v_bad_edges":false,"v_dup_inits":false},"changedFields":[{"field":"phase","before":1,"after":4},{"field":"outcome","before":0,"after":2},{"field":"v_created","before":true,"after":false},{"field":"v_leak","before":false,"after":true}]}]},"staging_pipeline_edges_mutant":{"schemaVersion":1,"packageName":"self_model","scenarioId":"staging_pipeline_edges_mutant","scenarioLabel":"edge mutant emits outgoing edges from the violating state","specType":"PipelineSpec","stateType":"PipelineState","actionType":"PipelineAction","bloodVersion":"blood 0.0.28 (#de7e0ab5, store vintage #b6a0044a)","verdict":"VIOLATED","detail":"staging_pipeline_edges_mutant breaks staging_pipeline custom:edges-within-explored after 4 steps","failureId":"staging_pipeline_edges_mutant staging_pipeline custom:edges-within-explored","stats":{"totalStates":9,"totalEdges":8,"renderedNodes":9,"renderedEdges":8,"maxDepth":4,"exhausted":false,"durationMs":947},"nodes":[{"id":0,"label":"S0 * !v_idle","fields":{"phase":0,"stage_dir":false,"outcome":0,"extracted":false,"violating":false,"dup_inits":false,"total_edges":0,"rendered_edges":0,"edges_from_violation":false,"init_flags_exact":true,"v_idle":true,"v_created":false,"v_staged":false,"v_explored":false,"v_done_ok":false,"v_stage_error":false,"v_build_error":false,"v_leak":false,"v_bad_edges":false,"v_dup_inits":false},"depth":0,"isInitial":true,"isViolation":false,"onTrace":true,"traceSteps":[0]},{"id":1,"label":"S1 !v_created","fields":{"phase":1,"stage_dir":true,"outcome":0,"extracted":false,"violating":false,"dup_inits":false,"total_edges":0,"rendered_edges":0,"edges_from_violation":false,"init_flags_exact":true,"v_idle":false,"v_created":true,"v_staged":false,"v_explored":false,"v_done_ok":false,"v_stage_error":false,"v_build_error":false,"v_leak":false,"v_bad_edges":false,"v_dup_inits":false},"depth":1,"isInitial":false,"isViolation":false,"onTrace":true,"traceSteps":[1]},{"id":2,"label":"S2 !v_staged","fields":{"phase":2,"stage_dir":true,"outcome":0,"extracted":false,"violating":false,"dup_inits":false,"total_edges":0,"rendered_edges":0,"edges_from_violation":false,"init_flags_exact":true,"v_idle":false,"v_created":false,"v_staged":true,"v_explored":false,"v_done_ok":false,"v_stage_error":false,"v_build_error":false,"v_leak":false,"v_bad_edges":false,"v_dup_inits":false},"depth":2,"isInitial":false,"isViolation":false,"onTrace":true,"traceSteps":[2]},{"id":3,"label":"S3 !v_explored","fields":{"phase":3,"stage_dir":true,"outcome":1,"extracted":false,"violating":false,"dup_inits":false,"total_edges":0,"rendered_edges":0,"edges_from_violation":false,"init_flags_exact":true,"v_idle":false,"v_created":false,"v_staged":false,"v_explored":true,"v_done_ok":false,"v_stage_error":false,"v_build_error":false,"v_leak":false,"v_bad_edges":false,"v_dup_inits":false},"depth":3,"isInitial":false,"isViolation":false,"onTrace":true,"traceSteps":[3]},{"id":4,"label":"S4 X !v_bad_edges","fields":{"phase":3,"stage_dir":true,"outcome":1,"extracted":true,"violating":true,"dup_inits":false,"total_edges":8,"rendered_edges":10,"edges_from_violation":true,"init_flags_exact":true,"v_idle":false,"v_created":false,"v_staged":false,"v_explored":false,"v_done_ok":false,"v_stage_error":false,"v_build_error":false,"v_leak":false,"v_bad_edges":true,"v_dup_inits":false},"depth":4,"isInitial":false,"isViolation":true,"onTrace":true,"traceSteps":[4]},{"id":5,"label":"S5 !v_stage_error","fields":{"phase":4,"stage_dir":false,"outcome":2,"extracted":false,"violating":false,"dup_inits":false,"total_edges":0,"rendered_edges":0,"edges_from_violation":false,"init_flags_exact":true,"v_idle":false,"v_created":false,"v_staged":false,"v_explored":false,"v_done_ok":false,"v_stage_error":true,"v_build_error":false,"v_leak":false,"v_bad_edges":false,"v_dup_inits":false},"depth":2,"isInitial":false,"isViolation":false,"onTrace":false,"traceSteps":[]},{"id":6,"label":"S6 !v_build_error","fields":{"phase":4,"stage_dir":false,"outcome":3,"extracted":false,"violating":false,"dup_inits":false,"total_edges":0,"rendered_edges":0,"edges_from_violation":false,"init_flags_exact":true,"v_idle":false,"v_created":false,"v_staged":false,"v_explored":false,"v_done_ok":false,"v_stage_error":false,"v_build_error":true,"v_leak":false,"v_bad_edges":false,"v_dup_inits":false},"depth":3,"isInitial":false,"isViolation":false,"onTrace":false,"traceSteps":[]},{"id":7,"label":"S7 !v_dup_inits","fields":{"phase":3,"stage_dir":true,"outcome":1,"extracted":false,"violating":false,"dup_inits":true,"total_edges":0,"rendered_edges":0,"edges_from_violation":false,"init_flags_exact":true,"v_idle":false,"v_created":false,"v_staged":false,"v_explored":false,"v_done_ok":false,"v_stage_error":false,"v_build_error":false,"v_leak":false,"v_bad_edges":false,"v_dup_inits":true},"depth":3,"isInitial":false,"isViolation":false,"onTrace":false,"traceSteps":[]},{"id":8,"label":"S8 !v_bad_edges","fields":{"phase":3,"stage_dir":true,"outcome":1,"extracted":true,"violating":true,"dup_inits":true,"total_edges":8,"rendered_edges":10,"edges_from_violation":true,"init_flags_exact":true,"v_idle":false,"v_created":false,"v_staged":false,"v_explored":false,"v_done_ok":false,"v_stage_error":false,"v_build_error":false,"v_leak":false,"v_bad_edges":true,"v_dup_inits":false},"depth":4,"isInitial":false,"isViolation":false,"onTrace":false,"traceSteps":[]}],"edges":[{"from":0,"to":1,"action":"Stage.CreateDir","onTrace":true,"traceStep":1},{"from":1,"to":2,"action":"Stage.CopyFiles","onTrace":true,"traceStep":2},{"from":1,"to":5,"action":"Stage.Error","onTrace":false},{"from":2,"to":6,"action":"Build.Error","onTrace":false},{"from":2,"to":3,"action":"Run.Ok","onTrace":true,"traceStep":3},{"from":2,"to":7,"action":"Run.OkDupInits","onTrace":false},{"from":3,"to":4,"action":"Graph.Extract","onTrace":true,"traceStep":4},{"from":7,"to":8,"action":"Graph.Extract","onTrace":false}],"trace":[{"step":0,"action":null,"nodeId":0,"label":"S0 * !v_idle","fields":{"phase":0,"stage_dir":false,"outcome":0,"extracted":false,"violating":false,"dup_inits":false,"total_edges":0,"rendered_edges":0,"edges_from_violation":false,"init_flags_exact":true,"v_idle":true,"v_created":false,"v_staged":false,"v_explored":false,"v_done_ok":false,"v_stage_error":false,"v_build_error":false,"v_leak":false,"v_bad_edges":false,"v_dup_inits":false},"changedFields":[]},{"step":1,"action":"Stage.CreateDir","nodeId":1,"label":"S1 !v_created","fields":{"phase":1,"stage_dir":true,"outcome":0,"extracted":false,"violating":false,"dup_inits":false,"total_edges":0,"rendered_edges":0,"edges_from_violation":false,"init_flags_exact":true,"v_idle":false,"v_created":true,"v_staged":false,"v_explored":false,"v_done_ok":false,"v_stage_error":false,"v_build_error":false,"v_leak":false,"v_bad_edges":false,"v_dup_inits":false},"changedFields":[{"field":"phase","before":0,"after":1},{"field":"stage_dir","before":false,"after":true},{"field":"v_idle","before":true,"after":false},{"field":"v_created","before":false,"after":true}]},{"step":2,"action":"Stage.CopyFiles","nodeId":2,"label":"S2 !v_staged","fields":{"phase":2,"stage_dir":true,"outcome":0,"extracted":false,"violating":false,"dup_inits":false,"total_edges":0,"rendered_edges":0,"edges_from_violation":false,"init_flags_exact":true,"v_idle":false,"v_created":false,"v_staged":true,"v_explored":false,"v_done_ok":false,"v_stage_error":false,"v_build_error":false,"v_leak":false,"v_bad_edges":false,"v_dup_inits":false},"changedFields":[{"field":"phase","before":1,"after":2},{"field":"v_created","before":true,"after":false},{"field":"v_staged","before":false,"after":true}]},{"step":3,"action":"Run.Ok","nodeId":3,"label":"S3 !v_explored","fields":{"phase":3,"stage_dir":true,"outcome":1,"extracted":false,"violating":false,"dup_inits":false,"total_edges":0,"rendered_edges":0,"edges_from_violation":false,"init_flags_exact":true,"v_idle":false,"v_created":false,"v_staged":false,"v_explored":true,"v_done_ok":false,"v_stage_error":false,"v_build_error":false,"v_leak":false,"v_bad_edges":false,"v_dup_inits":false},"changedFields":[{"field":"phase","before":2,"after":3},{"field":"outcome","before":0,"after":1},{"field":"v_staged","before":true,"after":false},{"field":"v_explored","before":false,"after":true}]},{"step":4,"action":"Graph.Extract","nodeId":4,"label":"S4 X !v_bad_edges","fields":{"phase":3,"stage_dir":true,"outcome":1,"extracted":true,"violating":true,"dup_inits":false,"total_edges":8,"rendered_edges":10,"edges_from_violation":true,"init_flags_exact":true,"v_idle":false,"v_created":false,"v_staged":false,"v_explored":false,"v_done_ok":false,"v_stage_error":false,"v_build_error":false,"v_leak":false,"v_bad_edges":true,"v_dup_inits":false},"changedFields":[{"field":"extracted","before":false,"after":true},{"field":"violating","before":false,"after":true},{"field":"total_edges","before":0,"after":8},{"field":"rendered_edges","before":0,"after":10},{"field":"edges_from_violation","before":false,"after":true},{"field":"v_explored","before":true,"after":false},{"field":"v_bad_edges","before":false,"after":true}]}]}}}</script>
+<script>
+(function () {
+  const NODE_W = 214;
+  const NODE_H = 44;
+  const COL_GAP = 296;
+  const ROW_GAP = 72;
+  const SVG_NS = "http://www.w3.org/2000/svg";
+
+  const state = {
+    bundle: null,
+    selectedScenarioId: null,
+    activeStep: 0,
+    selectedNodeId: null,
+    onlyTrace: false,
+    zoom: 1,
+    panX: 0,
+    panY: 0,
+    playing: false,
+    timer: null,
+    drag: null,
+  };
+
+  const $ = (id) => document.getElementById(id);
+  const elMeta = $("pkg-meta");
+  const elCount = $("scenario-count");
+  const elList = $("scenario-list");
+  const elBadge = $("verdict-badge");
+  const elStats = $("graph-stats");
+  const elTraceOnly = $("trace-only-btn");
+  const elEmpty = $("canvas-empty");
+  const elSvg = $("graph-svg");
+  const elViewport = $("graph-viewport");
+  const elRightEmpty = $("right-empty");
+  const elRightContent = $("right-content");
+  const elDetail = $("detail-box");
+  const elTraceSec = $("trace-section");
+  const elStepPrev = $("step-prev");
+  const elStepPlay = $("step-play");
+  const elStepNext = $("step-next");
+  const elStepPos = $("step-pos");
+  const elStepList = $("step-list");
+  const elInspectorNode = $("inspector-node");
+  const elFieldTbody = $("field-tbody");
+  const elDrop = $("drop-overlay");
+
+  function fmtVal(v) {
+    if (Array.isArray(v)) return "[" + v.join(", ") + "]";
+    if (typeof v === "boolean") return v ? "true" : "false";
+    if (v === null || v === undefined) return "null";
+    return String(v);
+  }
+
+  function normalizePayload(raw) {
+    if (!raw || typeof raw !== "object") throw new Error("JSON root must be an object");
+    if (raw.scenarios && raw.results) {
+      return raw;
+    }
+    if (raw.scenarioId && Array.isArray(raw.nodes)) {
+      return {
+        schemaVersion: raw.schemaVersion || 1,
+        generatedAt: new Date().toISOString(),
+        packageName: raw.packageName || "model",
+        bloodVersion: raw.bloodVersion || "unknown",
+        scenarios: [{
+          id: raw.scenarioId,
+          label: raw.scenarioLabel || raw.scenarioId,
+          specType: raw.specType || "",
+          verdict: raw.verdict,
+          totalStates: raw.stats ? raw.stats.totalStates : raw.nodes.length,
+          totalEdges: raw.stats ? raw.stats.totalEdges : raw.edges.length,
+          durationMs: raw.stats ? raw.stats.durationMs : 0,
+          detail: raw.detail || "",
+          failureId: raw.failureId || "",
+          traceLen: Array.isArray(raw.trace) ? raw.trace.length : 0,
+        }],
+        results: { [raw.scenarioId]: raw },
+      };
+    }
+    throw new Error("Unrecognized JSON format. Expected a blood-explorer bundle or scenario result.");
+  }
+
+  function stopPlay() {
+    state.playing = false;
+    if (state.timer) {
+      clearInterval(state.timer);
+      state.timer = null;
+    }
+    elStepPlay.textContent = "Play";
+  }
+
+  function getActiveResult() {
+    if (!state.bundle || !state.selectedScenarioId) return null;
+    return state.bundle.results[state.selectedScenarioId] || null;
+  }
+
+  function selectScenario(id) {
+    stopPlay();
+    state.selectedScenarioId = id;
+    state.onlyTrace = false;
+    const res0 = state.bundle && state.bundle.results[id];
+    const maxDepth0 = res0 && res0.nodes ? res0.nodes.reduce((m, n) => Math.max(m, n.depth), 0) : 0;
+    const estWidth = 80 + maxDepth0 * COL_GAP + NODE_W;
+    const availW = elSvg.parentElement ? elSvg.parentElement.clientWidth : 800;
+    state.zoom = availW > 100 && estWidth > availW ? Math.max(0.45, +((availW - 24) / estWidth).toFixed(2)) : 1;
+    state.panX = 0;
+    state.panY = 0;
+    const res = getActiveResult();
+    if (res && res.trace && res.trace.length > 0) {
+      state.activeStep = res.trace.length - 1;
+      state.selectedNodeId = res.trace[state.activeStep].nodeId;
+    } else if (res && res.nodes && res.nodes.length > 0) {
+      state.activeStep = 0;
+      state.selectedNodeId = res.nodes[0].id;
+    } else {
+      state.activeStep = 0;
+      state.selectedNodeId = null;
+    }
+    render();
+  }
+
+  function layoutGraph(nodes) {
+    const byDepth = new Map();
+    for (const n of nodes) {
+      const list = byDepth.get(n.depth) || [];
+      list.push(n);
+      byDepth.set(n.depth, list);
+    }
+    const pos = new Map();
+    const depths = Array.from(byDepth.keys()).sort((a, b) => a - b);
+    for (const d of depths) {
+      const col = byDepth.get(d);
+      col.sort((a, b) => (a.onTrace !== b.onTrace ? (a.onTrace ? -1 : 1) : a.id - b.id));
+      col.forEach((n, idx) => {
+        pos.set(n.id, { x: 40 + d * COL_GAP, y: 44 + idx * ROW_GAP });
+      });
+    }
+    return pos;
+  }
+
+  function svgEl(tag, attrs) {
+    const el = document.createElementNS(SVG_NS, tag);
+    for (const [k, v] of Object.entries(attrs || {})) {
+      el.setAttribute(k, String(v));
+    }
+    return el;
+  }
+
+  function renderScenarios() {
+    elList.innerHTML = "";
+    if (!state.bundle) {
+      elCount.textContent = "";
+      return;
+    }
+    elCount.textContent = state.bundle.scenarios.length + " found";
+    for (const sc of state.bundle.scenarios) {
+      const btn = document.createElement("button");
+      btn.type = "button";
+      btn.className = "scenario-btn" + (sc.id === state.selectedScenarioId ? " selected" : "");
+      btn.dataset.bloodScenario = sc.id;
+      const head = document.createElement("div");
+      head.className = "scenario-head";
+      const idSpan = document.createElement("span");
+      idSpan.className = "scenario-id";
+      idSpan.textContent = sc.id;
+      const pill = document.createElement("span");
+      pill.className = "pill pill-" + sc.verdict;
+      pill.textContent = sc.verdict;
+      head.append(idSpan, pill);
+
+      const sub = document.createElement("div");
+      sub.className = "scenario-sub";
+      sub.textContent = sc.label;
+
+      const st = document.createElement("div");
+      st.className = "scenario-stats";
+      st.textContent =
+        sc.totalStates.toLocaleString() + " states | " +
+        sc.totalEdges.toLocaleString() + " edges | " +
+        sc.durationMs + "ms" +
+        (sc.traceLen > 0 ? " | " + (sc.traceLen - 1) + " steps" : "");
+
+      btn.append(head, sub, st);
+      btn.addEventListener("click", () => selectScenario(sc.id));
+      elList.appendChild(btn);
+    }
+  }
+
+  function renderGraph() {
+    const res = getActiveResult();
+    if (!res) {
+      elBadge.style.display = "none";
+      elBadge.textContent = "";
+      delete elBadge.dataset.bloodVerdictBadge;
+      elStats.style.display = "none";
+      elStats.textContent = "";
+      elTraceOnly.style.display = "none";
+      elEmpty.style.display = "flex";
+      elSvg.style.display = "none";
+      return;
+    }
+    elEmpty.style.display = "none";
+    elSvg.style.display = "block";
+    elBadge.style.display = "inline-block";
+    elBadge.className = "pill pill-" + res.verdict;
+    elBadge.dataset.bloodVerdictBadge = res.verdict;
+    elBadge.textContent = res.verdict + " | " + res.scenarioId;
+
+    const visibleNodes = state.onlyTrace && res.trace.length > 0
+      ? res.nodes.filter((n) => n.onTrace)
+      : res.nodes;
+    const visSet = new Set(visibleNodes.map((n) => n.id));
+    const visibleEdges = res.edges.filter((e) => visSet.has(e.from) && visSet.has(e.to) && (!state.onlyTrace || e.onTrace));
+
+    elStats.style.display = "inline-block";
+    const edgeSummary = visibleEdges.length > res.stats.totalEdges
+      ? visibleEdges.length + " edges (" + res.stats.totalEdges.toLocaleString() + " explored)"
+      : visibleEdges.length + "/" + res.stats.totalEdges.toLocaleString() + " edges";
+    elStats.textContent =
+      "Showing " + visibleNodes.length + "/" + res.stats.totalStates.toLocaleString() + " states | " + edgeSummary;
+
+    if (res.trace.length > 0) {
+      elTraceOnly.style.display = "inline-block";
+      elTraceOnly.className = state.onlyTrace ? "active" : "";
+      elTraceOnly.textContent = state.onlyTrace ? "Trace Only: ON" : "Trace Only";
+    } else {
+      elTraceOnly.style.display = "none";
+    }
+
+    const pos = layoutGraph(visibleNodes);
+    elViewport.innerHTML = "";
+    elViewport.setAttribute("transform", "translate(" + state.panX + ", " + (state.panY + 38) + ") scale(" + state.zoom + ")");
+
+    // Non-trace edges
+    for (const e of visibleEdges) {
+      if (e.onTrace) continue;
+      const p1 = pos.get(e.from);
+      const p2 = pos.get(e.to);
+      if (!p1 || !p2) continue;
+      const x1 = p1.x + NODE_W;
+      const y1 = p1.y + NODE_H / 2;
+      const x2 = p2.x;
+      const y2 = p2.y + NODE_H / 2;
+      const cx = (x1 + x2) / 2;
+      const d = e.from === e.to
+        ? "M " + (p1.x + NODE_W / 2) + " " + p1.y + " C " + (p1.x + NODE_W / 2 - 22) + " " + (p1.y - 28) + ", " + (p1.x + NODE_W / 2 + 22) + " " + (p1.y - 28) + ", " + (p1.x + NODE_W / 2 + 6) + " " + p1.y
+        : "M " + x1 + " " + y1 + " C " + cx + " " + y1 + ", " + cx + " " + y2 + ", " + x2 + " " + y2;
+      elViewport.appendChild(svgEl("path", {
+        d, fill: "none", stroke: "#3d6d86", "stroke-width": 1.15,
+        "stroke-opacity": res.trace.length > 0 ? 0.42 : 0.78,
+        "marker-end": "url(#arrow-normal)",
+      }));
+    }
+
+    // Trace edges
+    for (const e of visibleEdges) {
+      if (!e.onTrace) continue;
+      const p1 = pos.get(e.from);
+      const p2 = pos.get(e.to);
+      if (!p1 || !p2) continue;
+      const isCurr = e.traceStep === state.activeStep;
+      const isPast = (e.traceStep || 999) <= state.activeStep;
+      const x1 = p1.x + NODE_W;
+      const y1 = p1.y + NODE_H / 2;
+      const x2 = p2.x;
+      const y2 = p2.y + NODE_H / 2;
+      const cx = (x1 + x2) / 2;
+      const d = "M " + x1 + " " + y1 + " C " + cx + " " + y1 + ", " + cx + " " + y2 + ", " + x2 + " " + y2;
+      const stroke = isCurr ? "#ff7aa2" : "#ff3d6e";
+      elViewport.appendChild(svgEl("path", {
+        d, fill: "none",
+        stroke,
+        "stroke-width": isCurr ? 5.5 : 4,
+        "stroke-opacity": isPast ? 0.28 : 0.12,
+        filter: "url(#glow-edge)",
+      }));
+      elViewport.appendChild(svgEl("path", {
+        d, fill: "none",
+        stroke,
+        "stroke-width": isCurr ? 2.2 : 1.7,
+        "stroke-opacity": isPast ? 1 : 0.5,
+        "marker-end": isCurr ? "url(#arrow-active)" : "url(#arrow-trace)",
+      }));
+      const label = e.traceStep + ". " + e.action;
+      const lw = Math.max(36, label.length * 5.6 + 12);
+      const sameRow = Math.abs(y1 - y2) < 8;
+      const ly = sameRow ? Math.max(y1, y2) + NODE_H / 2 + 16 : (y1 + y2) / 2 + 4;
+      elViewport.appendChild(svgEl("rect", {
+        x: cx - lw / 2, y: ly - 11, width: lw, height: 16, rx: 2, ry: 2,
+        fill: "#070b12", stroke: isCurr ? "rgba(255, 122, 162, 0.7)" : "rgba(255, 61, 110, 0.45)",
+        "stroke-width": 1,
+      }));
+      const lbl = svgEl("text", {
+        x: cx, y: ly,
+        fill: isCurr ? "#ffd0dc" : "#ff8fb0",
+        "font-size": 10, "font-weight": isCurr ? 700 : 500, "text-anchor": "middle",
+        "font-family": "ui-monospace, SFMono-Regular, Menlo, Consolas, monospace",
+      });
+      lbl.textContent = label;
+      elViewport.appendChild(lbl);
+    }
+
+    // Nodes
+    const activeTraceNodeId = res.trace[state.activeStep] ? res.trace[state.activeStep].nodeId : null;
+    for (const n of visibleNodes) {
+      const p = pos.get(n.id);
+      if (!p) continue;
+      const isSelected = n.id === state.selectedNodeId;
+      const isActiveStep = n.id === activeTraceNodeId;
+      let fill = "#0a111a";
+      let stroke = "#24384c";
+      let glow = "";
+      let accent = "#3d6d86";
+      if (n.isViolation) { fill = "#1c0812"; stroke = "#ff3d6e"; glow = "url(#glow-trace)"; accent = "#ff5d86"; }
+      else if (n.isInitial) { fill = "#061820"; stroke = "#35dcff"; glow = "url(#glow-cyan)"; accent = "#8becff"; }
+      else if (n.onTrace) { fill = "#160910"; stroke = "#ff3d6e"; glow = "url(#glow-trace)"; accent = "#ff7aa2"; }
+      if (isActiveStep && !n.isViolation) { stroke = "#ff8fb0"; accent = "#ffd0dc"; }
+      const selectedRing = isSelected;
+
+      const g = svgEl("g", {
+        transform: "translate(" + p.x + ", " + p.y + ")",
+        style: "cursor:pointer",
+        tabindex: "0",
+        role: "button",
+        "aria-label": n.label,
+      });
+      g.dataset.nodeId = String(n.id);
+      if (glow) {
+        g.appendChild(svgEl("rect", {
+          width: NODE_W, height: NODE_H, rx: 2, ry: 2,
+          fill: "none", stroke, "stroke-width": 2.4, "stroke-opacity": 0.85,
+          filter: glow,
+        }));
+      }
+      if (selectedRing) {
+        g.appendChild(svgEl("rect", {
+          x: -4, y: -4, width: NODE_W + 8, height: NODE_H + 8, rx: 3, ry: 3,
+          fill: "none", stroke: "#35dcff", "stroke-width": 1.4,
+          filter: "url(#glow-cyan)",
+        }));
+      }
+      g.appendChild(svgEl("rect", {
+        class: "node-card",
+        width: NODE_W, height: NODE_H, rx: 2, ry: 2,
+        fill, stroke, "stroke-width": isActiveStep || isSelected ? 1.6 : 1.1,
+      }));
+      g.appendChild(svgEl("line", {
+        x1: 8, y1: 1, x2: NODE_W - 8, y2: 1,
+        stroke: accent, "stroke-width": 1, "stroke-opacity": 0.7,
+      }));
+      const bracket = (d) => svgEl("path", { d, fill: "none", stroke: accent, "stroke-width": 1.3, "stroke-opacity": 0.95 });
+      const b = 7;
+      g.appendChild(bracket("M 1 " + b + " L 1 1 L " + b + " 1"));
+      g.appendChild(bracket("M " + (NODE_W - b) + " 1 L " + (NODE_W - 1) + " 1 L " + (NODE_W - 1) + " " + b));
+      g.appendChild(bracket("M 1 " + (NODE_H - b) + " L 1 " + (NODE_H - 1) + " L " + b + " " + (NODE_H - 1)));
+      g.appendChild(bracket("M " + (NODE_W - b) + " " + (NODE_H - 1) + " L " + (NODE_W - 1) + " " + (NODE_H - 1) + " L " + (NODE_W - 1) + " " + (NODE_H - b)));
+      const t1 = svgEl("text", {
+        x: 12, y: 18, fill: "#f4fbff", "font-size": 11, "font-weight": 700,
+        "font-family": "ui-monospace, SFMono-Regular, Menlo, Consolas, monospace",
+      });
+      t1.textContent = n.label.length > 32 ? n.label.slice(0, 31) + "..." : n.label;
+      const t2 = svgEl("text", {
+        x: 12, y: 34, fill: "#8aa4b8", "font-size": 10,
+        "font-family": "ui-monospace, SFMono-Regular, Menlo, Consolas, monospace",
+      });
+      t2.textContent = "depth " + n.depth + (n.traceSteps.length ? " | step " + n.traceSteps.join(",") : "");
+      g.append(t1, t2);
+      const activateNode = (ev) => {
+        ev.stopPropagation();
+        state.selectedNodeId = n.id;
+        if (n.traceSteps.length > 0) {
+          state.activeStep = n.traceSteps[0];
+        }
+        render();
+      };
+      g.addEventListener("click", activateNode);
+      g.addEventListener("keydown", (ev) => {
+        if (ev.key === "Enter" || ev.key === " ") {
+          ev.preventDefault();
+          activateNode(ev);
+        }
+      });
+      elViewport.appendChild(g);
+    }
+    updateZoomLabel();
+  }
+
+  function renderInspector() {
+    const res = getActiveResult();
+    if (!res) {
+      elRightEmpty.style.display = "block";
+      elRightContent.style.display = "none";
+      return;
+    }
+    elRightEmpty.style.display = "none";
+    elRightContent.style.display = "block";
+    elDetail.textContent = res.detail || res.verdict;
+
+    if (res.trace && res.trace.length > 0) {
+      elTraceSec.style.display = "block";
+      elStepPos.textContent = "Step " + state.activeStep + " / " + (res.trace.length - 1);
+      elStepPrev.disabled = state.activeStep <= 0;
+      elStepNext.disabled = state.activeStep >= res.trace.length - 1;
+      elStepList.innerHTML = "";
+      for (const t of res.trace) {
+        const b = document.createElement("button");
+        b.type = "button";
+        b.className = "step-item" + (t.step === state.activeStep ? " active" : "");
+        b.dataset.traceStep = String(t.step);
+        const left = document.createElement("span");
+        left.textContent = t.step === 0 ? "0. Initial state" : t.step + ". " + t.action;
+        const right = document.createElement("span");
+        right.className = "step-badge";
+        right.textContent = t.changedFields.length > 0 ? t.changedFields.length + " diff" : "S" + t.nodeId;
+        b.append(left, right);
+        b.addEventListener("click", () => {
+          stopPlay();
+          state.activeStep = t.step;
+          state.selectedNodeId = t.nodeId;
+          render();
+        });
+        elStepList.appendChild(b);
+      }
+    } else {
+      elTraceSec.style.display = "none";
+    }
+
+    const activeTraceEntry = res.trace[state.activeStep] || null;
+    const node = res.nodes.find((n) => n.id === state.selectedNodeId) || res.nodes[0] || null;
+    const diffMap = new Map();
+    if (activeTraceEntry && node && activeTraceEntry.nodeId === node.id) {
+      for (const d of activeTraceEntry.changedFields) {
+        diffMap.set(d.field, d);
+      }
+    }
+    elInspectorNode.textContent = node ? "S" + node.id : "";
+    elFieldTbody.innerHTML = "";
+    if (node) {
+      for (const [k, v] of Object.entries(node.fields)) {
+        const tr = document.createElement("tr");
+        const diff = diffMap.get(k);
+        if (diff) tr.className = "field-changed";
+        const tdK = document.createElement("td");
+        tdK.className = "field-name";
+        tdK.textContent = k;
+        const tdV = document.createElement("td");
+        tdV.className = "field-val";
+        if (diff) {
+          const bSpan = document.createElement("span");
+          bSpan.className = "field-before";
+          bSpan.textContent = fmtVal(diff.before);
+          const aSpan = document.createElement("span");
+          aSpan.className = "field-after";
+          aSpan.textContent = "-> " + fmtVal(diff.after);
+          tdV.append(bSpan, aSpan);
+        } else {
+          tdV.textContent = fmtVal(v);
+        }
+        tr.append(tdK, tdV);
+        elFieldTbody.appendChild(tr);
+      }
+    }
+  }
+
+  function render() {
+    if (state.bundle) {
+      elMeta.textContent = state.bundle.packageName + " | " + state.bundle.bloodVersion;
+    }
+    renderScenarios();
+    renderGraph();
+    renderInspector();
+  }
+
+  function loadBundle(raw) {
+    stopPlay();
+    state.bundle = normalizePayload(raw);
+    state.selectedScenarioId = null;
+    state.selectedNodeId = null;
+    state.activeStep = 0;
+    state.onlyTrace = false;
+    const violated = state.bundle.scenarios.find((s) => s.verdict === "VIOLATED");
+    const first = violated || state.bundle.scenarios[0];
+    if (first) selectScenario(first.id);
+    else render();
+  }
+
+  function loadFile(file) {
+    const reader = new FileReader();
+    reader.onload = () => {
+      try {
+        loadBundle(JSON.parse(String(reader.result || "")));
+      } catch (err) {
+        alert("Failed to load JSON: " + (err && err.message ? err.message : String(err)));
+      }
+    };
+    reader.readAsText(file);
+  }
+
+  // Controls
+  $("open-btn").addEventListener("click", () => $("file-input").click());
+  $("file-input").addEventListener("change", (ev) => {
+    const f = ev.target.files && ev.target.files[0];
+    if (f) loadFile(f);
+    ev.target.value = "";
+  });
+  elTraceOnly.addEventListener("click", () => { state.onlyTrace = !state.onlyTrace; render(); });
+  function updateZoomLabel() {
+    const el = $("zoom-level");
+    if (el) el.textContent = Math.round(state.zoom * 100) + "%";
+  }
+  function fitView() {
+    const res0 = getActiveResult();
+    const nodes = res0 && res0.nodes ? (state.onlyTrace && res0.trace.length > 0 ? res0.nodes.filter((n) => n.onTrace) : res0.nodes) : [];
+    const maxDepth0 = nodes.reduce((m, n) => Math.max(m, n.depth), 0);
+    const estWidth = 80 + maxDepth0 * COL_GAP + NODE_W;
+    const availW = elSvg.parentElement ? elSvg.parentElement.clientWidth : 800;
+    state.zoom = availW > 100 && estWidth > availW ? Math.max(0.45, +((availW - 24) / estWidth).toFixed(2)) : 1;
+    state.panX = 0;
+    state.panY = 0;
+    renderGraph();
+  }
+  $("zoom-in-btn").addEventListener("click", () => { state.zoom = Math.min(2.4, +(state.zoom + 0.15).toFixed(2)); renderGraph(); });
+  $("zoom-out-btn").addEventListener("click", () => { state.zoom = Math.max(0.35, +(state.zoom - 0.15).toFixed(2)); renderGraph(); });
+  $("zoom-reset-btn").addEventListener("click", () => { fitView(); });
+
+  elSvg.addEventListener("wheel", (e) => {
+    e.preventDefault();
+    const d = e.deltaY < 0 ? 0.1 : -0.1;
+    state.zoom = Math.max(0.3, Math.min(2.4, +(state.zoom + d).toFixed(2)));
+    renderGraph();
+  }, { passive: false });
+  elSvg.addEventListener("mousedown", (e) => {
+    state.drag = { sx: e.clientX, sy: e.clientY, ox: state.panX, oy: state.panY };
+    elSvg.classList.add("dragging");
+  });
+  window.addEventListener("mousemove", (e) => {
+    if (!state.drag) return;
+    state.panX = state.drag.ox + (e.clientX - state.drag.sx);
+    state.panY = state.drag.oy + (e.clientY - state.drag.sy);
+    renderGraph();
+  });
+  window.addEventListener("mouseup", () => {
+    state.drag = null;
+    elSvg.classList.remove("dragging");
+  });
+
+  elStepPrev.addEventListener("click", () => {
+    stopPlay();
+    const res = getActiveResult();
+    if (!res || state.activeStep <= 0) return;
+    state.activeStep--;
+    state.selectedNodeId = res.trace[state.activeStep].nodeId;
+    render();
+  });
+  elStepNext.addEventListener("click", () => {
+    stopPlay();
+    const res = getActiveResult();
+    if (!res || state.activeStep >= res.trace.length - 1) return;
+    state.activeStep++;
+    state.selectedNodeId = res.trace[state.activeStep].nodeId;
+    render();
+  });
+  elStepPlay.addEventListener("click", () => {
+    const res = getActiveResult();
+    if (!res || !res.trace.length) return;
+    if (state.playing) { stopPlay(); return; }
+    if (state.activeStep >= res.trace.length - 1) {
+      state.activeStep = 0;
+      state.selectedNodeId = res.trace[0].nodeId;
+      render();
+    }
+    state.playing = true;
+    elStepPlay.textContent = "Pause";
+    state.timer = setInterval(() => {
+      const r = getActiveResult();
+      if (!r || state.activeStep >= r.trace.length - 1) { stopPlay(); return; }
+      state.activeStep++;
+      state.selectedNodeId = r.trace[state.activeStep].nodeId;
+      render();
+    }, 900);
+  });
+
+  // Drag and drop
+  window.addEventListener("dragover", (e) => { e.preventDefault(); elDrop.classList.add("show"); });
+  window.addEventListener("dragleave", (e) => { if (e.target === elDrop) elDrop.classList.remove("show"); });
+  window.addEventListener("drop", (e) => {
+    e.preventDefault();
+    elDrop.classList.remove("show");
+    const f = e.dataTransfer && e.dataTransfer.files && e.dataTransfer.files[0];
+    if (f) loadFile(f);
+  });
+
+  // Auto-load embedded JSON if present
+  const embedded = $("blood-explorer-data");
+  if (embedded && embedded.textContent && embedded.textContent.trim().length > 0) {
+    try {
+      loadBundle(JSON.parse(embedded.textContent));
+    } catch (err) {
+      elMeta.textContent = "Failed to parse embedded JSON: " + err.message;
+    }
+  }
+
+  // Expose minimal hook for headless browser tests
+  window.__BLOOD_EXPLORER__ = { loadBundle, selectScenario, getState: () => state };
+})();
+</script>
+</body>
+</html>

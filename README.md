@@ -109,6 +109,13 @@ Options:
   --out FILE        Write the JSON bundle to FILE (prints JSON to stdout when
                     neither --out nor --html is given).
   --html FILE       Write a standalone offline HTML viewer with embedded data.
+  --serve           Serve the viewer at http://127.0.0.1 (default port 4173) and
+                    keep running until SIGINT or SIGTERM.
+  --watch           Re-explore when a top-level .blood file or blood-explorer.json
+                    in <package-dir> changes (debounced about 150ms). Implies
+                    --serve unless --out or --html is given. With --out or --html
+                    and without --serve, rewrites those files on each change.
+  --port N          Port for --serve (default 4173). 0 picks a free port.
   --blood PATH      Path to the blood binary (default: BLOOD_BIN env or "blood").
   --max-states N    Cap explored states per scenario (>= 1).
   --max-depth N     Cap BFS exploration depth per scenario (>= 1).
@@ -121,6 +128,25 @@ Options:
 - `0`: all explored scenarios are `PROVED` (or `--list` / `--help` succeeded).
 - `1`: one or more scenarios are `VIOLATED`, `BOUNDED`, or `UNKNOWN`.
 - `2`: usage error, missing package or scenario, invalid manifest, or Blood build failure.
+
+
+## Live Workbench (`--watch --serve`)
+
+`--serve` starts a local viewer on `127.0.0.1`. `--watch` re-runs exploration when a top-level `.blood` file or `blood-explorer.json` in the package directory changes. Together they keep the browser graph in sync while you edit a model:
+
+```sh
+node cli/blood-explorer.ts examples/token-gate --all --watch --serve
+```
+
+The command prints `Serving http://127.0.0.1:4173`. Open that URL. Pass `--port 0` to bind a free port; the printed URL includes the port that was chosen.
+
+The server serves the viewer at `/`, the latest successful bundle at `/bundle.json`, and Server-Sent Events at `/events`. The served page is marked live and may connect back to the same origin. A saved standalone `--html` file stays offline: it keeps `connect-src 'none'` and does not open an event stream.
+
+While the server is live, the top bar shows a status pill: `LIVE`, `REBUILDING` while Blood runs again, or `BUILD ERROR` with the compiler diagnostic if a save does not compile. A failed rebuild leaves the last successful graph on screen. Overlapping saves are coalesced so only one Blood build runs at a time, and a change that arrives during a build triggers one follow-up rebuild.
+
+`--watch` without `--serve` starts the same server when neither `--out` nor `--html` is set. If `--out` or `--html` is set and `--serve` is not, the command rewrites those files after each successful rebuild and does not start a server. A failed rebuild leaves the previous files in place.
+
+Stop the process with Ctrl-C or SIGTERM.
 
 ## Scenario Discovery and `blood-explorer.json`
 

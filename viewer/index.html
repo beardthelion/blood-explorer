@@ -247,6 +247,57 @@
     .empty-state { flex: 1; }
     .meta { white-space: normal; }
   }
+
+  .live-pill {
+    display: inline-flex; align-items: center; gap: 6px;
+    border: 1px solid rgba(53, 220, 255, 0.45);
+    color: var(--cyan-soft);
+    background: #031218;
+    border-radius: 999px;
+    padding: 3px 8px;
+    font-family: var(--mono);
+    font-size: 10px;
+    letter-spacing: 0.08em;
+  }
+  .live-pill[hidden], .live-error[hidden] { display: none; }
+  .live-dot {
+    width: 7px; height: 7px; border-radius: 50%;
+    background: var(--cyan);
+    box-shadow: 0 0 8px rgba(53, 220, 255, 0.8);
+  }
+  .live-pill.rebuilding {
+    border-color: rgba(255, 176, 32, 0.6);
+    color: var(--amber);
+  }
+  .live-pill.rebuilding .live-dot {
+    background: var(--amber);
+    box-shadow: 0 0 8px rgba(255, 176, 32, 0.8);
+    animation: live-pulse 1s ease-in-out infinite;
+  }
+  .live-pill.error {
+    border-color: rgba(255, 61, 110, 0.7);
+    color: #ffb3c6;
+  }
+  .live-pill.error .live-dot {
+    background: var(--crimson);
+    box-shadow: 0 0 8px rgba(255, 61, 110, 0.8);
+  }
+  @keyframes live-pulse {
+    0%, 100% { opacity: 1; }
+    50% { opacity: 0.35; }
+  }
+  .live-error {
+    flex-shrink: 0;
+    padding: 8px 14px;
+    background: rgba(72, 12, 32, 0.92);
+    border-bottom: 1px solid rgba(255, 61, 110, 0.55);
+    color: #ffd0dc;
+    font-family: var(--mono);
+    font-size: 11px;
+    white-space: pre-wrap;
+    max-height: 140px;
+    overflow: auto;
+  }
 </style>
 </head>
 <body>
@@ -259,9 +310,11 @@
     </div>
     <div class="toolbar">
       <input id="file-input" type="file" accept=".json,application/json" style="display:none" />
+      <span id="live-pill" class="live-pill" hidden><span class="live-dot" aria-hidden="true"></span><span id="live-pill-label">LIVE</span></span>
       <button id="open-btn" type="button">Open JSON</button>
     </div>
   </header>
+  <div id="live-error" class="live-error" hidden role="status"></div>
   <main>
     <aside class="pane pane-left">
       <div class="pane-title">
@@ -951,6 +1004,105 @@
       elMeta.textContent = "Failed to parse embedded JSON: " + err.message;
     }
   }
+
+
+  function applyLiveBundle(raw) {
+    const prevId = state.selectedScenarioId;
+    const prevZoom = state.zoom;
+    const prevPanX = state.panX;
+    const prevPanY = state.panY;
+    const prevStep = state.activeStep;
+    const prevNode = state.selectedNodeId;
+    const prevOnlyTrace = state.onlyTrace;
+    const next = normalizePayload(raw);
+    const still = prevId && next.results && next.results[prevId] && next.scenarios.some((s) => s.id === prevId);
+    if (!still) {
+      loadBundle(next);
+      return;
+    }
+    stopPlay();
+    state.bundle = next;
+    state.selectedScenarioId = prevId;
+    state.zoom = prevZoom;
+    state.panX = prevPanX;
+    state.panY = prevPanY;
+    state.onlyTrace = prevOnlyTrace;
+    const res = next.results[prevId];
+    if (res && Array.isArray(res.trace) && prevStep >= 0 && prevStep < res.trace.length) {
+      state.activeStep = prevStep;
+      state.selectedNodeId = res.trace[prevStep].nodeId;
+    } else if (prevNode != null && res && Array.isArray(res.nodes) && res.nodes.some((n) => n.id === prevNode)) {
+      state.selectedNodeId = prevNode;
+      state.activeStep = prevStep;
+    } else if (res && res.trace && res.trace.length > 0) {
+      state.activeStep = res.trace.length - 1;
+      state.selectedNodeId = res.trace[state.activeStep].nodeId;
+    } else {
+      state.activeStep = 0;
+      state.selectedNodeId = res && res.nodes && res.nodes.length ? res.nodes[0].id : null;
+    }
+    render();
+    updateZoomLabel();
+  }
+
+  function setLiveStatus(payload) {
+    const pill = $("live-pill");
+    const label = $("live-pill-label");
+    const banner = $("live-error");
+    if (!pill || !label || !banner) return;
+    const stateName = payload && payload.state ? payload.state : "ready";
+    pill.hidden = false;
+    pill.classList.remove("rebuilding", "error");
+    if (stateName === "rebuilding") {
+      pill.classList.add("rebuilding");
+      label.textContent = "REBUILDING";
+      banner.hidden = true;
+      banner.textContent = "";
+    } else if (stateName === "error") {
+      pill.classList.add("error");
+      label.textContent = "BUILD ERROR";
+      banner.hidden = false;
+      banner.textContent = payload && payload.message ? String(payload.message) : "Blood build failed";
+    } else {
+      label.textContent = "LIVE";
+      banner.hidden = true;
+      banner.textContent = "";
+    }
+  }
+
+  function startLiveMode() {
+    const meta = document.querySelector('meta[name="blood-explorer-live"]');
+    if (!meta || meta.getAttribute("content") !== "1") return;
+    if (typeof EventSource !== "function") return;
+    const pill = $("live-pill");
+    if (pill) {
+      pill.hidden = false;
+      const label = $("live-pill-label");
+      if (label) label.textContent = "LIVE";
+    }
+    const es = new EventSource("/events");
+    es.addEventListener("status", (ev) => {
+      try {
+        setLiveStatus(JSON.parse(ev.data));
+      } catch (err) {
+        setLiveStatus({ state: "error", message: "Bad status event" });
+      }
+    });
+    es.addEventListener("bundle", (ev) => {
+      try {
+        applyLiveBundle(JSON.parse(ev.data));
+      } catch (err) {
+        setLiveStatus({ state: "error", message: "Failed to apply live bundle: " + (err && err.message ? err.message : String(err)) });
+      }
+    });
+    es.addEventListener("heartbeat", () => {});
+    es.onerror = () => {
+      const label = $("live-pill-label");
+      if (label && label.textContent !== "BUILD ERROR") label.textContent = "LIVE";
+    };
+  }
+
+  startLiveMode();
 
   // Expose minimal hook for headless browser tests
   window.__BLOOD_EXPLORER__ = { loadBundle, selectScenario, getState: () => state };

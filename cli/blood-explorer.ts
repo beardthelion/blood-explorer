@@ -9,6 +9,8 @@ import {
 	scanBloodPackage,
 } from "../core/index.ts";
 import { embedBundleInHtml } from "../viewer/embed.ts";
+import { DEFAULT_SERVE_PORT, runLiveSession } from "./server.ts";
+import { existsSync, statSync } from "node:fs";
 
 interface CliArgs {
 	packageDir: string | null;
@@ -22,6 +24,10 @@ interface CliArgs {
 	maxRenderNodes?: number;
 	listOnly: boolean;
 	help: boolean;
+	serve: boolean;
+	watch: boolean;
+	port: number;
+	portSet: boolean;
 }
 
 const HELP_TEXT = `Usage: blood-explorer <package-dir> [options]
@@ -37,6 +43,13 @@ Options:
   --out FILE        Write the JSON bundle to FILE (otherwise prints JSON to stdout
                     when --html is not given).
   --html FILE       Write a standalone offline HTML viewer with embedded data.
+  --serve           Serve the viewer on http://127.0.0.1 (default port 4173) and
+                    keep running until SIGINT or SIGTERM.
+  --watch           Re-explore when a top-level .blood file or blood-explorer.json
+                    in <package-dir> changes (debounced about 150ms). Implies
+                    --serve unless --out or --html is given. With --out or --html
+                    and without --serve, rewrites those files on each change.
+  --port N          Port for --serve (default 4173). 0 picks a free port.
   --blood PATH      Path to the blood binary (default: BLOOD_BIN env or "blood").
   --max-states N    Cap explored states per scenario.
   --max-depth N     Cap BFS exploration depth per scenario.
@@ -70,6 +83,10 @@ function parseArgs(argv: string[]): CliArgs {
 		bloodBin: DEFAULT_BLOOD_BIN,
 		listOnly: false,
 		help: false,
+		serve: false,
+		watch: false,
+		port: DEFAULT_SERVE_PORT,
+		portSet: false,
 	};
 
 	for (let i = 0; i < argv.length; i++) {
@@ -80,6 +97,21 @@ function parseArgs(argv: string[]): CliArgs {
 			args.all = true;
 		} else if (tok === "--list") {
 			args.listOnly = true;
+		} else if (tok === "--serve") {
+			args.serve = true;
+		} else if (tok === "--watch") {
+			args.watch = true;
+		} else if (tok === "--port") {
+			const v = argv[++i];
+			if (v === undefined || !/^\d+$/.test(v)) {
+				throw new BloodUsageError(`--port expects an integer from 0 to 65535, got: ${v ?? "(missing)"}`);
+			}
+			const n = Number.parseInt(v, 10);
+			if (n < 0 || n > 65535) {
+				throw new BloodUsageError(`--port expects an integer from 0 to 65535, got: ${v}`);
+			}
+			args.port = n;
+			args.portSet = true;
 		} else if (tok === "--scenario" || tok === "-s") {
 			const v = argv[++i];
 			if (!v) throw new BloodUsageError("--scenario requires a scenario id");
@@ -142,6 +174,14 @@ async function main(): Promise<number> {
 		return 2;
 	}
 
+	const live = args.serve || args.watch;
+	if (live && args.listOnly) {
+		throw new BloodUsageError("--serve and --watch cannot be combined with --list");
+	}
+	if (args.portSet && !args.serve && !args.watch) {
+		throw new BloodUsageError("--port requires --serve or --watch");
+	}
+
 	if (args.listOnly) {
 		const scan = await scanBloodPackage(args.packageDir, args.bloodBin);
 		process.stdout.write(`Package: ${scan.packageName} (${scan.bloodVersion})\n`);
@@ -154,6 +194,31 @@ async function main(): Promise<number> {
 	}
 
 	const scenarioIds = args.all ? undefined : args.scenarios.length > 0 ? args.scenarios : undefined;
+
+	if (live) {
+		const packageDir = resolve(args.packageDir);
+		if (!existsSync(packageDir) || !statSync(packageDir).isDirectory()) {
+			throw new BloodUsageError(`Directory does not exist: ${packageDir}`);
+		}
+		const serve = args.serve || (!args.outPath && !args.htmlPath);
+		if (args.portSet && !serve) {
+			throw new BloodUsageError("--port requires the local server; omit --out/--html or pass --serve");
+		}
+		return await runLiveSession({
+			packageDir,
+			scenarioIds,
+			bloodBin: args.bloodBin,
+			maxStates: args.maxStates,
+			maxDepth: args.maxDepth,
+			maxRenderNodes: args.maxRenderNodes,
+			serve,
+			watch: args.watch,
+			port: args.port,
+			outPath: args.outPath,
+			htmlPath: args.htmlPath,
+		});
+	}
+
 	const bundle = await runBloodBundle({
 		packageDir: args.packageDir,
 		scenarioIds,

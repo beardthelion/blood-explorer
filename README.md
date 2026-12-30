@@ -4,6 +4,10 @@ Standalone CLI and offline interactive state-graph viewer for [Blood](https://gi
 
 Blood's `pkg/verify` prints text traces and Mermaid statecharts, which works for small checks but gets hard to read once a model grows or breaks after several steps. `blood-explorer` runs `Spec.try_explore(...)` against a Blood package, emits versioned JSON with decoded readable state fields and per-step diffs, and renders an interactive three-pane viewer you can open directly in a browser with no server.
 
+**[Try live demo](https://beardthelion.github.io/blood-explorer/)** in your browser, no install needed.
+
+Individual demos: [token-gate (race counterexample)](https://beardthelion.github.io/blood-explorer/token-gate.html) | [lock-counter (mutex mutant)](https://beardthelion.github.io/blood-explorer/lock-counter.html) | [self-model (blood-explorer checking itself)](https://beardthelion.github.io/blood-explorer/self-model.html)
+
 ## Screenshots
 
 Counterexample trace on the included `examples/token-gate` toy model (non-atomic invite token consume raced against admin revoke):

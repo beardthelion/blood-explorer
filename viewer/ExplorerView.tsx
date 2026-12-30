@@ -22,10 +22,10 @@ export interface ExplorerViewProps {
 }
 
 const VERDICT_COLORS: Record<string, { bg: string; fg: string; border: string }> = {
-	PROVED: { bg: "#0f2e1f", fg: "#4ade80", border: "#166534" },
-	VIOLATED: { bg: "#3b1116", fg: "#f87171", border: "#991b1b" },
-	BOUNDED: { bg: "#33250d", fg: "#fbbf24", border: "#92400e" },
-	UNKNOWN: { bg: "#1f2430", fg: "#94a3b8", border: "#334155" },
+	PROVED: { bg: "rgba(16, 64, 46, 0.72)", fg: "#3dffb0", border: "rgba(61, 255, 176, 0.55)" },
+	VIOLATED: { bg: "rgba(72, 12, 32, 0.78)", fg: "#ff5d86", border: "rgba(255, 61, 110, 0.62)" },
+	BOUNDED: { bg: "rgba(64, 42, 8, 0.78)", fg: "#ffb020", border: "rgba(255, 176, 32, 0.55)" },
+	UNKNOWN: { bg: "#101820", fg: "#8aa4b8", border: "#24384c" },
 };
 
 const NODE_W = 214;
@@ -155,8 +155,8 @@ export function ExplorerViewComponent(props: ExplorerViewProps) {
 				flexDirection: "column",
 				height: "100%",
 				width: "100%",
-				background: "#0b0f17",
-				color: "#e2e8f0",
+				background: "#05070b",
+				color: "#d7e6f2",
 				fontFamily: 'ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif',
 				fontSize: "13px",
 			}}
@@ -168,12 +168,13 @@ export function ExplorerViewComponent(props: ExplorerViewProps) {
 					alignItems: "center",
 					gap: "8px",
 					padding: "10px 12px",
-					background: "#0d1320",
-					borderBottom: "1px solid #1e293b",
+					background: "#070b12",
+					borderBottom: "1px solid rgba(53, 220, 255, 0.22)",
 					flexWrap: "wrap",
 				}}
 			>
-				<strong style={{ color: "#f8fafc", fontSize: "14px" }}>Blood Explorer</strong>
+				<span aria-hidden="true" style={{ width: 16, height: 16, border: "1px solid #35dcff", background: "#031218", boxShadow: "0 0 10px rgba(53, 220, 255, 0.55)", display: "inline-block" }} />
+				<strong style={{ color: "#f4fbff", fontSize: "13px", letterSpacing: "0.12em", textTransform: "uppercase", fontFamily: "ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" }}>Blood Explorer</strong>
 				{packageName && (
 					<span style={{ color: "#94a3b8", fontSize: "12px" }}>
 						{packageName} {bloodVersion ? `| ${bloodVersion}` : ""}
@@ -189,8 +190,8 @@ export function ExplorerViewComponent(props: ExplorerViewProps) {
 							flex: 1,
 							padding: "5px 8px",
 							borderRadius: "6px",
-							border: "1px solid #334155",
-							background: "#080c14",
+							border: "1px solid #24384c",
+							background: "#05070b",
 							color: "#f8fafc",
 							fontSize: "12px",
 						}}
@@ -202,9 +203,9 @@ export function ExplorerViewComponent(props: ExplorerViewProps) {
 						style={{
 							padding: "5px 10px",
 							borderRadius: "6px",
-							border: "1px solid #334155",
-							background: "#0f172a",
-							color: "#e2e8f0",
+							border: "1px solid #24384c",
+							background: "#081018",
+							color: "#d7e6f2",
 							cursor: isBusy ? "wait" : "pointer",
 						}}
 					>
@@ -217,9 +218,9 @@ export function ExplorerViewComponent(props: ExplorerViewProps) {
 						style={{
 							padding: "5px 10px",
 							borderRadius: "6px",
-							border: "1px solid #1d4ed8",
-							background: "#172554",
-							color: "#dbeafe",
+							border: "1px solid rgba(53, 220, 255, 0.7)",
+							background: "#0a1c28",
+							color: "#8becff",
 							cursor: isBusy ? "wait" : "pointer",
 						}}
 					>
@@ -232,9 +233,9 @@ export function ExplorerViewComponent(props: ExplorerViewProps) {
 				<div
 					style={{
 						padding: "8px 12px",
-						background: "#3b1116",
-						color: "#fca5a5",
-						borderBottom: "1px solid #991b1b",
+						background: "rgba(72, 12, 32, 0.78)",
+						color: "#ffb3c6",
+						borderBottom: "1px solid rgba(255, 61, 110, 0.62)",
 						fontSize: "12px",
 						whiteSpace: "pre-wrap",
 					}}
@@ -247,7 +248,7 @@ export function ExplorerViewComponent(props: ExplorerViewProps) {
 			<style>{`@media (max-width: 960px) { .blood-explorer-grid { grid-template-columns: 1fr !important; overflow: visible !important; } .blood-explorer-canvas { min-height: 360px !important; height: 420px !important; } }`}</style>
 			<div className="blood-explorer-grid" style={{ display: "grid", gridTemplateColumns: "260px 1fr 320px", flex: 1, minHeight: 0, overflow: "hidden" }}>
 				{/* Left pane: scenarios */}
-				<div style={{ overflowY: "auto", padding: "10px", background: "#0d1320", borderRight: "1px solid #1e293b" }}>
+				<div style={{ overflowY: "auto", padding: "10px", background: "#070b12", borderRight: "1px solid rgba(53, 220, 255, 0.16)" }}>
 					<div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: "8px" }}>
 						<span style={{ fontWeight: 700, color: "#cbd5e1", fontSize: "11px", textTransform: "uppercase" }}>
 							Scenarios
@@ -278,9 +279,9 @@ export function ExplorerViewComponent(props: ExplorerViewProps) {
 									padding: "8px 10px",
 									marginBottom: "6px",
 									borderRadius: "8px",
-									border: isActive ? "1px solid #60a5fa" : "1px solid #1e293b",
-									background: isActive ? "#172554" : "#111827",
-									color: "#e2e8f0",
+									border: isActive ? "1px solid rgba(53, 220, 255, 0.75)" : "1px solid #1a2c3e",
+									background: isActive ? "#0a1c28" : "#0a111a",
+									color: "#d7e6f2",
 									cursor: isBusy ? "wait" : "pointer",
 									display: "block",
 								}}
@@ -318,7 +319,9 @@ export function ExplorerViewComponent(props: ExplorerViewProps) {
 				</div>
 
 				{/* Center pane: SVG graph */}
-				<div className="blood-explorer-canvas" style={{ position: "relative", overflow: "hidden", background: "#080c14" }}>
+				<div className="blood-explorer-canvas" style={{ position: "relative", overflow: "hidden", backgroundColor: "#05070b",
+					backgroundImage: "radial-gradient(ellipse 72% 58% at 42% 32%, rgba(53, 220, 255, 0.11), transparent 68%), radial-gradient(ellipse 40% 36% at 78% 78%, rgba(255, 61, 110, 0.045), transparent 70%), url(\"data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='28' height='28'%3E%3Cpath d='M14 10.5v7M10.5 14h7' stroke='%237eb6d4' stroke-opacity='0.28' stroke-width='1'/%3E%3C/svg%3E\"), linear-gradient(rgba(53, 220, 255, 0.075) 1px, transparent 1px), linear-gradient(90deg, rgba(53, 220, 255, 0.075) 1px, transparent 1px), linear-gradient(rgba(126, 182, 212, 0.045) 1px, transparent 1px), linear-gradient(90deg, rgba(126, 182, 212, 0.045) 1px, transparent 1px)",
+					backgroundSize: "auto, auto, 28px 28px, 112px 112px, 112px 112px, 28px 28px, 28px 28px" }}>
 					<div
 						style={{
 							position: "absolute",
@@ -357,7 +360,7 @@ export function ExplorerViewComponent(props: ExplorerViewProps) {
 										fontSize: "11px",
 										background: "rgba(15,23,42,0.88)",
 										color: "#94a3b8",
-										border: "1px solid #1e293b",
+										border: "1px solid rgba(53, 220, 255, 0.28)",
 									}}
 								>
 									Showing {visibleNodes.length}/{result.stats.totalStates.toLocaleString()} states |{" "}
@@ -375,8 +378,8 @@ export function ExplorerViewComponent(props: ExplorerViewProps) {
 									style={{
 										padding: "4px 8px",
 										borderRadius: "6px",
-										border: onlyTrace ? "1px solid #f87171" : "1px solid #334155",
-										background: onlyTrace ? "#3b1116" : "#0f172a",
+										border: onlyTrace ? "1px solid #ff3d6e" : "1px solid #24384c",
+										background: onlyTrace ? "rgba(72, 12, 32, 0.85)" : "#081018",
 										color: onlyTrace ? "#fca5a5" : "#cbd5e1",
 										fontSize: "11px",
 										cursor: "pointer",
@@ -388,26 +391,29 @@ export function ExplorerViewComponent(props: ExplorerViewProps) {
 							<button
 								type="button"
 								onClick={() => setZoom((z) => Math.min(2.4, +(z + 0.15).toFixed(2)))}
-								style={{ padding: "4px 8px", borderRadius: "6px", border: "1px solid #334155", background: "#0f172a", color: "#e2e8f0", cursor: "pointer" }}
+								style={{ padding: "4px 8px", borderRadius: "6px", border: "1px solid #24384c", background: "#081018", color: "#d7e6f2", cursor: "pointer" }}
 							>
 								+
 							</button>
 							<button
 								type="button"
 								onClick={() => setZoom((z) => Math.max(0.35, +(z - 0.15).toFixed(2)))}
-								style={{ padding: "4px 8px", borderRadius: "6px", border: "1px solid #334155", background: "#0f172a", color: "#e2e8f0", cursor: "pointer" }}
+								style={{ padding: "4px 8px", borderRadius: "6px", border: "1px solid #24384c", background: "#081018", color: "#d7e6f2", cursor: "pointer" }}
 							>
 								-
 							</button>
+							<span style={{ minWidth: "42px", textAlign: "center", color: "#8becff", fontFamily: "ui-monospace, SFMono-Regular, Menlo, Consolas, monospace", fontSize: "10px", letterSpacing: "0.06em" }}>
+								{Math.round(zoom * 100)}%
+							</span>
 							<button
 								type="button"
 								onClick={() => {
 									setZoom(1);
 									setPan({ x: 0, y: 0 });
 								}}
-								style={{ padding: "4px 8px", borderRadius: "6px", border: "1px solid #334155", background: "#0f172a", color: "#e2e8f0", fontSize: "11px", cursor: "pointer" }}
+								style={{ padding: "4px 8px", borderRadius: "2px", border: "1px solid #24384c", background: "#081018", color: "#d7e6f2", fontSize: "11px", cursor: "pointer" }}
 							>
-								Reset
+								Fit
 							</button>
 						</div>
 					</div>
@@ -446,16 +452,28 @@ export function ExplorerViewComponent(props: ExplorerViewProps) {
 						>
 							<defs>
 								<marker id="arrow-normal" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="6" markerHeight="6" orient="auto">
-									<path d="M 0 1 L 10 5 L 0 9 z" fill="#475569" />
+									<path d="M 0 1 L 10 5 L 0 9 z" fill="#4d7d96" />
 								</marker>
 								<marker id="arrow-trace" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto">
-									<path d="M 0 1 L 10 5 L 0 9 z" fill="#f87171" />
+									<path d="M 0 1 L 10 5 L 0 9 z" fill="#ff3d6e" />
 								</marker>
 								<marker id="arrow-active" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="8" markerHeight="8" orient="auto">
-									<path d="M 0 1 L 10 5 L 0 9 z" fill="#fbbf24" />
+									<path d="M 0 1 L 10 5 L 0 9 z" fill="#ff8fb0" />
 								</marker>
+								<filter id="glow-cyan" x="-50%" y="-50%" width="200%" height="200%">
+									<feGaussianBlur stdDeviation="2.6" result="b" />
+									<feMerge><feMergeNode in="b" /><feMergeNode in="SourceGraphic" /></feMerge>
+								</filter>
+								<filter id="glow-trace" x="-50%" y="-50%" width="200%" height="200%">
+									<feGaussianBlur stdDeviation="2.8" result="b" />
+									<feMerge><feMergeNode in="b" /><feMergeNode in="SourceGraphic" /></feMerge>
+								</filter>
+								<filter id="glow-edge" x="-40%" y="-40%" width="180%" height="180%">
+									<feGaussianBlur stdDeviation="2.2" result="b" />
+									<feMerge><feMergeNode in="b" /><feMergeNode in="SourceGraphic" /></feMerge>
+								</filter>
 							</defs>
-							<g transform={`translate(${pan.x}, ${pan.y + 38}) scale(${zoom})`}>
+							<g transform={"translate(" + pan.x + ", " + (pan.y + 38) + ") scale(" + zoom + ")"}>
 								{visibleEdges
 									.filter((e) => !e.onTrace)
 									.map((e, i) => {
@@ -469,16 +487,16 @@ export function ExplorerViewComponent(props: ExplorerViewProps) {
 										const cx = (x1 + x2) / 2;
 										const d =
 											e.from === e.to
-												? `M ${p1.x + NODE_W / 2} ${p1.y} C ${p1.x + NODE_W / 2 - 22} ${p1.y - 28}, ${p1.x + NODE_W / 2 + 22} ${p1.y - 28}, ${p1.x + NODE_W / 2 + 6} ${p1.y}`
-												: `M ${x1} ${y1} C ${cx} ${y1}, ${cx} ${y2}, ${x2} ${y2}`;
+												? "M " + (p1.x + NODE_W / 2) + " " + p1.y + " C " + (p1.x + NODE_W / 2 - 22) + " " + (p1.y - 28) + ", " + (p1.x + NODE_W / 2 + 22) + " " + (p1.y - 28) + ", " + (p1.x + NODE_W / 2 + 6) + " " + p1.y
+												: "M " + x1 + " " + y1 + " C " + cx + " " + y1 + ", " + cx + " " + y2 + ", " + x2 + " " + y2;
 										return (
 											<path
-												key={`e-${i}`}
+												key={"e-" + i}
 												d={d}
 												fill="none"
-												stroke="#334155"
-												strokeWidth={1.1}
-												strokeOpacity={result.trace.length > 0 ? 0.35 : 0.65}
+												stroke="#3d6d86"
+												strokeWidth={1.15}
+												strokeOpacity={result.trace.length > 0 ? 0.42 : 0.78}
 												markerEnd="url(#arrow-normal)"
 											/>
 										);
@@ -496,26 +514,44 @@ export function ExplorerViewComponent(props: ExplorerViewProps) {
 										const x2 = p2.x;
 										const y2 = p2.y + NODE_H / 2;
 										const cx = (x1 + x2) / 2;
-										const d = `M ${x1} ${y1} C ${cx} ${y1}, ${cx} ${y2}, ${x2} ${y2}`;
+										const d = "M " + x1 + " " + y1 + " C " + cx + " " + y1 + ", " + cx + " " + y2 + ", " + x2 + " " + y2;
+										const stroke = isCurr ? "#ff7aa2" : "#ff3d6e";
+										const label = String(e.traceStep) + ". " + e.action;
+										const lw = Math.max(36, label.length * 5.6 + 12);
+										const sameRow = Math.abs(y1 - y2) < 8;
+										const ly = sameRow ? Math.max(y1, y2) + NODE_H / 2 + 16 : (y1 + y2) / 2 + 4;
 										return (
-											<g key={`te-${i}`}>
+											<g key={"te-" + i}>
+												<path d={d} fill="none" stroke={stroke} strokeWidth={isCurr ? 5.5 : 4} strokeOpacity={isPast ? 0.28 : 0.12} filter="url(#glow-edge)" />
 												<path
 													d={d}
 													fill="none"
-													stroke={isCurr ? "#fbbf24" : "#f87171"}
-													strokeWidth={isCurr ? 2.8 : 2}
-													strokeOpacity={isPast ? 1 : 0.45}
+													stroke={stroke}
+													strokeWidth={isCurr ? 2.2 : 1.7}
+													strokeOpacity={isPast ? 1 : 0.5}
 													markerEnd={isCurr ? "url(#arrow-active)" : "url(#arrow-trace)"}
+												/>
+												<rect
+													x={cx - lw / 2}
+													y={ly - 11}
+													width={lw}
+													height={16}
+													rx={2}
+													ry={2}
+													fill="#070b12"
+													stroke={isCurr ? "rgba(255, 122, 162, 0.7)" : "rgba(255, 61, 110, 0.45)"}
+													strokeWidth={1}
 												/>
 												<text
 													x={cx}
-													y={(y1 + y2) / 2 - 6}
-													fill={isCurr ? "#fde68a" : "#fca5a5"}
+													y={ly}
+													fill={isCurr ? "#ffd0dc" : "#ff8fb0"}
 													fontSize={10}
 													fontWeight={isCurr ? 700 : 500}
 													textAnchor="middle"
+													fontFamily="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace"
 												>
-													{e.traceStep}. {e.action}
+													{label}
 												</text>
 											</g>
 										);
@@ -525,28 +561,40 @@ export function ExplorerViewComponent(props: ExplorerViewProps) {
 									if (!p) return null;
 									const isSelected = n.id === selectedNodeId;
 									const isActiveStep = activeTraceEntry?.nodeId === n.id;
-									let fill = "#111827";
-									let stroke = "#334155";
+									let fill = "#0a111a";
+									let stroke = "#24384c";
+									let glow = "";
+									let accent = "#3d6d86";
 									if (n.isViolation) {
-										fill = "#3b1116";
-										stroke = "#f87171";
+										fill = "#1c0812";
+										stroke = "#ff3d6e";
+										glow = "url(#glow-trace)";
+										accent = "#ff5d86";
 									} else if (n.isInitial) {
-										fill = "#0f2e1f";
-										stroke = "#4ade80";
+										fill = "#061820";
+										stroke = "#35dcff";
+										glow = "url(#glow-cyan)";
+										accent = "#8becff";
 									} else if (n.onTrace) {
-										fill = "#29151a";
-										stroke = "#ef4444";
+										fill = "#160910";
+										stroke = "#ff3d6e";
+										glow = "url(#glow-trace)";
+										accent = "#ff7aa2";
 									}
-									if (isActiveStep) stroke = "#fbbf24";
-									else if (isSelected) stroke = "#60a5fa";
+									if (isActiveStep && !n.isViolation) {
+										stroke = "#ff8fb0";
+										accent = "#ffd0dc";
+									}
+									const b = 7;
 									return (
 										<g
 											key={n.id}
-											transform={`translate(${p.x}, ${p.y})`}
+											transform={"translate(" + p.x + ", " + p.y + ")"}
 											style={{ cursor: "pointer" }}
 											tabIndex={0}
 											role="button"
 											aria-label={n.label}
+											data-node-id={n.id}
 											onClick={(ev) => {
 												ev.stopPropagation();
 												setSelectedNodeId(n.id);
@@ -561,13 +609,24 @@ export function ExplorerViewComponent(props: ExplorerViewProps) {
 												}
 											}}
 										>
-											<rect width={NODE_W} height={NODE_H} rx={8} ry={8} fill={fill} stroke={stroke} strokeWidth={isActiveStep || isSelected ? 2.4 : 1.2} />
-											<text x={10} y={18} fill="#f8fafc" fontSize={11} fontWeight={700}>
-												{n.label.length > 32 ? `${n.label.slice(0, 31)}...` : n.label}
+											{glow && (
+												<rect width={NODE_W} height={NODE_H} rx={2} ry={2} fill="none" stroke={stroke} strokeWidth={2.4} strokeOpacity={0.85} filter={glow} />
+											)}
+											{isSelected && (
+												<rect x={-4} y={-4} width={NODE_W + 8} height={NODE_H + 8} rx={3} ry={3} fill="none" stroke="#35dcff" strokeWidth={1.4} filter="url(#glow-cyan)" />
+											)}
+											<rect className="node-card" width={NODE_W} height={NODE_H} rx={2} ry={2} fill={fill} stroke={stroke} strokeWidth={isActiveStep || isSelected ? 1.6 : 1.1} />
+											<line x1={8} y1={1} x2={NODE_W - 8} y2={1} stroke={accent} strokeWidth={1} strokeOpacity={0.7} />
+											<path d={"M 1 " + b + " L 1 1 L " + b + " 1"} fill="none" stroke={accent} strokeWidth={1.3} />
+											<path d={"M " + (NODE_W - b) + " 1 L " + (NODE_W - 1) + " 1 L " + (NODE_W - 1) + " " + b} fill="none" stroke={accent} strokeWidth={1.3} />
+											<path d={"M 1 " + (NODE_H - b) + " L 1 " + (NODE_H - 1) + " L " + b + " " + (NODE_H - 1)} fill="none" stroke={accent} strokeWidth={1.3} />
+											<path d={"M " + (NODE_W - b) + " " + (NODE_H - 1) + " L " + (NODE_W - 1) + " " + (NODE_H - 1) + " L " + (NODE_W - 1) + " " + (NODE_H - b)} fill="none" stroke={accent} strokeWidth={1.3} />
+											<text x={12} y={18} fill="#f4fbff" fontSize={11} fontWeight={700} fontFamily="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace">
+												{n.label.length > 32 ? n.label.slice(0, 31) + "..." : n.label}
 											</text>
-											<text x={10} y={34} fill="#94a3b8" fontSize={10}>
+											<text x={12} y={34} fill="#8aa4b8" fontSize={10} fontFamily="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace">
 												depth {n.depth}
-												{n.traceSteps.length > 0 ? ` | step ${n.traceSteps.join(",")}` : ""}
+												{n.traceSteps.length > 0 ? " | step " + n.traceSteps.join(",") : ""}
 											</text>
 										</g>
 									);
@@ -578,7 +637,7 @@ export function ExplorerViewComponent(props: ExplorerViewProps) {
 				</div>
 
 				{/* Right pane: Counterexample stepper + field diff inspector */}
-				<div style={{ overflowY: "auto", padding: "10px", background: "#0d1320", borderLeft: "1px solid #1e293b" }}>
+				<div style={{ overflowY: "auto", padding: "10px", background: "#070b12", borderLeft: "1px solid rgba(53, 220, 255, 0.16)" }}>
 					{!result ? (
 						<div style={{ color: "#64748b", padding: "8px 2px" }}>No scenario selected.</div>
 					) : (
@@ -587,7 +646,7 @@ export function ExplorerViewComponent(props: ExplorerViewProps) {
 								<div style={{ fontWeight: 700, color: "#cbd5e1", fontSize: "11px", textTransform: "uppercase", marginBottom: "6px" }}>
 									Verdict Detail
 								</div>
-								<div style={{ padding: "8px", borderRadius: "6px", background: "#111827", border: "1px solid #1e293b", color: "#94a3b8", fontSize: "11px" }}>
+								<div style={{ padding: "8px", borderRadius: "6px", background: "#111827", border: "1px solid rgba(53, 220, 255, 0.28)", color: "#94a3b8", fontSize: "11px" }}>
 									{result.detail || result.verdict}
 								</div>
 							</div>
@@ -607,7 +666,7 @@ export function ExplorerViewComponent(props: ExplorerViewProps) {
 												setActiveStep(nxt);
 												setSelectedNodeId(result.trace[nxt].nodeId);
 											}}
-											style={{ padding: "4px 8px", borderRadius: "6px", border: "1px solid #334155", background: "#0f172a", color: "#e2e8f0", cursor: "pointer" }}
+											style={{ padding: "4px 8px", borderRadius: "6px", border: "1px solid #24384c", background: "#081018", color: "#d7e6f2", cursor: "pointer" }}
 										>
 											Prev
 										</button>
@@ -620,7 +679,7 @@ export function ExplorerViewComponent(props: ExplorerViewProps) {
 												}
 												setPlaying((p) => !p);
 											}}
-											style={{ padding: "4px 8px", borderRadius: "6px", border: "1px solid #334155", background: "#0f172a", color: "#e2e8f0", cursor: "pointer" }}
+											style={{ padding: "4px 8px", borderRadius: "6px", border: "1px solid #24384c", background: "#081018", color: "#d7e6f2", cursor: "pointer" }}
 										>
 											{playing ? "Pause" : "Play"}
 										</button>
@@ -633,7 +692,7 @@ export function ExplorerViewComponent(props: ExplorerViewProps) {
 												setActiveStep(nxt);
 												setSelectedNodeId(result.trace[nxt].nodeId);
 											}}
-											style={{ padding: "4px 8px", borderRadius: "6px", border: "1px solid #334155", background: "#0f172a", color: "#e2e8f0", cursor: "pointer" }}
+											style={{ padding: "4px 8px", borderRadius: "6px", border: "1px solid #24384c", background: "#081018", color: "#d7e6f2", cursor: "pointer" }}
 										>
 											Next
 										</button>
@@ -656,16 +715,16 @@ export function ExplorerViewComponent(props: ExplorerViewProps) {
 												padding: "6px 8px",
 												marginBottom: "4px",
 												borderRadius: "6px",
-												border: t.step === activeStep ? "1px solid #fbbf24" : "1px solid #1e293b",
-												background: t.step === activeStep ? "#29200a" : "#111827",
-												color: t.step === activeStep ? "#fef3c7" : "#e2e8f0",
+												border: t.step === activeStep ? "1px solid rgba(255, 61, 110, 0.8)" : "1px solid #1a2c3e",
+												background: t.step === activeStep ? "rgba(255, 61, 110, 0.14)" : "#0a111a",
+												color: t.step === activeStep ? "#ffe4ec" : "#d7e6f2",
 												cursor: "pointer",
 												display: "flex",
 												justifyContent: "space-between",
 											}}
 										>
 											<span>{t.step === 0 ? "0. Initial state" : `${t.step}. ${t.action}`}</span>
-											<span style={{ fontSize: "10px", color: "#fbbf24" }}>
+											<span style={{ fontSize: "10px", color: "#ff8fb0" }}>
 												{t.changedFields.length > 0 ? `${t.changedFields.length} diff` : `S${t.nodeId}`}
 											</span>
 										</button>
@@ -684,7 +743,7 @@ export function ExplorerViewComponent(props: ExplorerViewProps) {
 											{Object.entries(activeNode.fields).map(([k, v]) => {
 												const diff = diffMap.get(k);
 												return (
-													<tr key={k} style={{ borderBottom: "1px solid #1e293b", background: diff ? "rgba(251,191,36,0.12)" : "transparent" }}>
+													<tr key={k} style={{ borderBottom: "1px solid rgba(53, 220, 255, 0.22)", background: diff ? "rgba(53, 220, 255, 0.08)" : "transparent" }}>
 														<td style={{ padding: "5px 4px", fontFamily: "ui-monospace, monospace", color: "#cbd5e1", width: "45%" }}>{k}</td>
 														<td style={{ padding: "5px 4px", fontFamily: "ui-monospace, monospace", color: "#f8fafc" }}>
 															{diff ? (
@@ -692,7 +751,7 @@ export function ExplorerViewComponent(props: ExplorerViewProps) {
 																	<span style={{ color: "#64748b", textDecoration: "line-through", marginRight: "4px" }}>
 																		{fmtVal(diff.before)}
 																	</span>
-																	<span style={{ color: "#fbbf24", fontWeight: 600 }}>-&gt; {fmtVal(diff.after)}</span>
+																	<span style={{ color: "#8becff", fontWeight: 700 }}>-&gt; {fmtVal(diff.after)}</span>
 																</>
 															) : (
 																fmtVal(v)

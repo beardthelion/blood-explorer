@@ -1,0 +1,47 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    env:
+      BLOOD_VERSION: 0.0.28
+      BLOOD_SHA256: 6722f48ec0407017595c0539682077132385607710f1657e3766884a6483365b
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+
+      - name: Install Blood
+        run: |
+          archive="$RUNNER_TEMP/blood.tar.gz"
+          dest="$RUNNER_TEMP/blood"
+          curl -fsSL --retry 3 -o "$archive" "https://github.com/anomalyco/blood/releases/download/v${BLOOD_VERSION}/blood-${BLOOD_VERSION}-linux-x86_64.tar.gz"
+          echo "${BLOOD_SHA256}  $archive" | sha256sum -c -
+          mkdir -p "$dest"
+          tar -xzf "$archive" -C "$dest"
+          echo "$dest" >> "$GITHUB_PATH"
+          "$dest/blood" --version
+
+      - name: Check Chrome
+        run: which google-chrome || which chromium
+
+      - name: Test
+        run: npm test
+
+      - name: Check Roam sync
+        run: |
+          node roam/sync-core.ts
+          git diff --exit-code

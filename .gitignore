@@ -1,0 +1,11 @@
+node_modules/
+dist/
+*.log
+.DS_Store
+/tmp/
+examples/*/package.lock
+token-gate.json
+token-gate.html
+lock-counter.json
+lock-counter.html
+token-gate-proved.html

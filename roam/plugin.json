@@ -1,0 +1,8 @@
+{
+	"$schema": "https://pi.dev/schemas/pi-roam-plugin.schema.json",
+	"name": "beardthelion.blood-explorer",
+	"version": "0.2.0",
+	"title": "Blood Explorer",
+	"description": "Pi Roam plugin wrapper for blood-explorer: load a Blood pkg/verify model, inspect verdicts, and step through counterexamples.",
+	"icon": "lan"
+}

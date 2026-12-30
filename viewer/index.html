@@ -1,0 +1,787 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src 'self' data:; font-src 'self' data:; connect-src 'none'; object-src 'none'; base-uri 'none'; form-action 'none';" />
+<title>Blood Explorer</title>
+<style>
+  :root {
+    color-scheme: dark;
+    --bg: #0b0f17;
+    --bg-pane: #0d1320;
+    --bg-canvas: #080c14;
+    --bg-card: #111827;
+    --bg-card-active: #172554;
+    --border: #1e293b;
+    --border-strong: #334155;
+    --text: #e2e8f0;
+    --text-bright: #f8fafc;
+    --text-muted: #94a3b8;
+    --text-dim: #64748b;
+    --accent: #60a5fa;
+    --proved-bg: #0f2e1f; --proved-fg: #4ade80; --proved-bd: #166534;
+    --violated-bg: #3b1116; --violated-fg: #f87171; --violated-bd: #991b1b;
+    --bounded-bg: #33250d; --bounded-fg: #fbbf24; --bounded-bd: #92400e;
+    --unknown-bg: #1f2430; --unknown-fg: #94a3b8; --unknown-bd: #334155;
+  }
+  * { box-sizing: border-box; }
+  html, body {
+    margin: 0; padding: 0; height: 100%; width: 100%;
+    background: var(--bg); color: var(--text);
+    font-family: ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+    font-size: 13px; overflow: hidden;
+  }
+  #app { display: flex; flex-direction: column; height: 100vh; width: 100vw; }
+  header {
+    display: flex; align-items: center; justify-content: space-between; gap: 12px;
+    padding: 10px 14px; background: var(--bg-pane); border-bottom: 1px solid var(--border);
+    flex-shrink: 0;
+  }
+  .brand { display: flex; align-items: center; gap: 10px; }
+  .brand h1 { margin: 0; font-size: 14px; font-weight: 700; color: var(--text-bright); letter-spacing: 0.01em; }
+  .meta { font-size: 12px; color: var(--text-muted); }
+  .toolbar { display: flex; align-items: center; gap: 8px; }
+  button, .btn {
+    background: #0f172a; color: var(--text); border: 1px solid var(--border-strong);
+    border-radius: 6px; padding: 5px 10px; font-size: 12px; cursor: pointer;
+    font-family: inherit;
+  }
+  button:hover:not(:disabled) { border-color: var(--accent); color: var(--text-bright); }
+  button:disabled { opacity: 0.45; cursor: not-allowed; }
+  button.active { background: var(--violated-bg); border-color: var(--violated-fg); color: #fca5a5; }
+
+  main {
+    display: grid; grid-template-columns: 270px 1fr 330px;
+    flex: 1; min-height: 0; overflow: hidden;
+  }
+  .pane {
+    overflow-y: auto; padding: 12px; background: var(--bg-pane);
+  }
+  .pane-left { border-right: 1px solid var(--border); }
+  .pane-right { border-left: 1px solid var(--border); }
+  .pane-title {
+    display: flex; justify-content: space-between; align-items: center;
+    font-weight: 700; font-size: 11px; color: #cbd5e1;
+    text-transform: uppercase; letter-spacing: 0.05em; margin-bottom: 10px;
+  }
+
+  .scenario-btn {
+    width: 100%; text-align: left; padding: 9px 10px; margin-bottom: 7px;
+    border-radius: 8px; border: 1px solid var(--border); background: var(--bg-card);
+    color: var(--text); cursor: pointer; display: block;
+  }
+  .scenario-btn.selected { border-color: var(--accent); background: var(--bg-card-active); }
+  .scenario-head { display: flex; justify-content: space-between; align-items: center; gap: 6px; }
+  .scenario-id { font-weight: 600; font-size: 12px; color: var(--text-bright); word-break: break-word; }
+  .scenario-sub { font-size: 11px; color: var(--text-muted); margin-top: 3px; line-height: 1.35; }
+  .scenario-stats { font-size: 10px; color: var(--text-dim); margin-top: 4px; }
+
+  .pill {
+    font-size: 10px; font-weight: 700; padding: 2px 6px; border-radius: 4px;
+    white-space: nowrap; flex-shrink: 0;
+  }
+  .pill-PROVED { background: var(--proved-bg); color: var(--proved-fg); border: 1px solid var(--proved-bd); }
+  .pill-VIOLATED { background: var(--violated-bg); color: var(--violated-fg); border: 1px solid var(--violated-bd); }
+  .pill-BOUNDED { background: var(--bounded-bg); color: var(--bounded-fg); border: 1px solid var(--bounded-bd); }
+  .pill-UNKNOWN { background: var(--unknown-bg); color: var(--unknown-fg); border: 1px solid var(--unknown-bd); }
+
+  .canvas-wrap { position: relative; overflow: hidden; background: var(--bg-canvas); }
+  .hud {
+    position: absolute; top: 10px; left: 12px; right: 12px; z-index: 5;
+    display: flex; align-items: center; justify-content: space-between; pointer-events: none;
+  }
+  .hud-group { display: flex; align-items: center; gap: 6px; pointer-events: auto; }
+  .hud-chip {
+    padding: 4px 8px; border-radius: 6px; font-size: 11px;
+    background: rgba(15, 23, 42, 0.9); color: var(--text-muted); border: 1px solid var(--border);
+  }
+  .empty-state {
+    height: 100%; display: flex; align-items: center; justify-content: center;
+    text-align: center; color: var(--text-dim); padding: 24px;
+  }
+  .empty-card {
+    max-width: 420px; padding: 24px; border-radius: 12px;
+    border: 1px dashed var(--border-strong); background: rgba(13, 19, 32, 0.7);
+  }
+  .empty-card h2 { margin: 0 0 8px 0; font-size: 15px; color: var(--text-bright); }
+  .empty-card p { margin: 0 0 12px 0; color: var(--text-muted); line-height: 1.5; }
+  svg { width: 100%; height: 100%; display: block; cursor: grab; user-select: none; }
+  svg.dragging { cursor: grabbing; }
+
+  .section { margin-bottom: 16px; }
+  .stepper-controls { display: flex; align-items: center; gap: 6px; margin-bottom: 8px; }
+  .stepper-pos { margin-left: auto; font-size: 11px; color: var(--text-muted); }
+  .step-item {
+    width: 100%; text-align: left; padding: 6px 8px; margin-bottom: 4px;
+    border-radius: 6px; border: 1px solid var(--border); background: var(--bg-card);
+    color: var(--text); cursor: pointer; display: flex; justify-content: space-between; align-items: center; gap: 6px;
+  }
+  .step-item.active { border-color: #fbbf24; background: #29200a; color: #fef3c7; }
+  .step-badge { font-size: 10px; color: #fbbf24; }
+  .detail-box {
+    padding: 8px 10px; border-radius: 6px; font-size: 11px; line-height: 1.45;
+    background: var(--bg-card); border: 1px solid var(--border); color: var(--text-muted);
+    margin-bottom: 10px; word-break: break-word;
+  }
+  .field-table { width: 100%; border-collapse: collapse; font-size: 12px; }
+  .field-table tr { border-bottom: 1px solid var(--border); }
+  .field-table td { padding: 5px 4px; vertical-align: top; }
+  .field-name { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; color: #cbd5e1; width: 54%; word-break: break-word; }
+  .field-val { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; color: var(--text-bright); word-break: break-word; }
+  .field-changed { background: rgba(251, 191, 36, 0.12); }
+  .field-before { color: var(--text-dim); text-decoration: line-through; margin-right: 4px; }
+  .field-after { color: #fbbf24; font-weight: 600; }
+
+  .drop-overlay {
+    position: fixed; inset: 0; z-index: 50; display: none;
+    align-items: center; justify-content: center;
+    background: rgba(8, 12, 20, 0.85); border: 3px dashed var(--accent);
+    color: var(--text-bright); font-size: 18px; font-weight: 600;
+  }
+  .drop-overlay.show { display: flex; }
+  svg g[data-node-id]:focus { outline: none; }
+  svg g[data-node-id]:focus-visible rect { stroke: #93c5fd; stroke-width: 3; }
+
+  @media (max-width: 960px) {
+    html, body { overflow: auto; height: auto; }
+    #app { height: auto; min-height: 100vh; width: 100%; }
+    header { flex-wrap: wrap; }
+    main {
+      grid-template-columns: 1fr;
+      overflow: visible;
+    }
+    .pane-left { border-right: none; border-bottom: 1px solid var(--border); max-height: 240px; }
+    .canvas-wrap { min-height: 360px; height: 420px; }
+    .pane-right { border-left: none; border-top: 1px solid var(--border); }
+  }
+</style>
+</head>
+<body>
+<div id="app">
+  <header>
+    <div class="brand">
+      <h1>Blood Explorer</h1>
+      <span id="pkg-meta" class="meta">Drop a blood-explorer JSON file to inspect</span>
+    </div>
+    <div class="toolbar">
+      <input id="file-input" type="file" accept=".json,application/json" style="display:none" />
+      <button id="open-btn" type="button">Open JSON</button>
+    </div>
+  </header>
+  <main>
+    <aside class="pane pane-left">
+      <div class="pane-title">
+        <span>Scenarios</span>
+        <span id="scenario-count" style="color: var(--text-dim); font-weight: 500;"></span>
+      </div>
+      <div id="scenario-list"></div>
+    </aside>
+
+    <section class="canvas-wrap">
+      <div class="hud">
+        <div class="hud-group">
+          <span id="verdict-badge" class="pill" style="display:none"></span>
+          <span id="graph-stats" class="hud-chip" style="display:none"></span>
+        </div>
+        <div class="hud-group">
+          <button id="trace-only-btn" type="button" style="display:none">Trace Only</button>
+          <button id="zoom-in-btn" type="button">+</button>
+          <button id="zoom-out-btn" type="button">-</button>
+          <button id="zoom-reset-btn" type="button">Reset</button>
+        </div>
+      </div>
+      <div id="canvas-empty" class="empty-state">
+        <div class="empty-card">
+          <h2>No exploration data loaded</h2>
+          <p>Drag and drop a JSON file generated by <code>blood-explorer</code> anywhere on this page, or click <strong>Open JSON</strong>.</p>
+        </div>
+      </div>
+      <svg id="graph-svg" style="display:none" data-blood-graph-svg>
+        <defs>
+          <marker id="arrow-normal" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="6" markerHeight="6" orient="auto">
+            <path d="M 0 1 L 10 5 L 0 9 z" fill="#475569"></path>
+          </marker>
+          <marker id="arrow-trace" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto">
+            <path d="M 0 1 L 10 5 L 0 9 z" fill="#f87171"></path>
+          </marker>
+          <marker id="arrow-active" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="8" markerHeight="8" orient="auto">
+            <path d="M 0 1 L 10 5 L 0 9 z" fill="#fbbf24"></path>
+          </marker>
+        </defs>
+        <g id="graph-viewport"></g>
+      </svg>
+    </section>
+
+    <aside class="pane pane-right">
+      <div id="right-empty" style="color: var(--text-dim); padding: 8px 2px; line-height: 1.5;">
+        Select a scenario to inspect its verdict, counterexample trace, and state fields.
+      </div>
+      <div id="right-content" style="display:none">
+        <div class="section">
+          <div class="pane-title"><span>Verdict Detail</span></div>
+          <div id="detail-box" class="detail-box"></div>
+        </div>
+        <div id="trace-section" class="section" style="display:none">
+          <div class="pane-title"><span>Counterexample Trace</span></div>
+          <div class="stepper-controls">
+            <button id="step-prev" type="button">Prev</button>
+            <button id="step-play" type="button">Play</button>
+            <button id="step-next" type="button">Next</button>
+            <span id="step-pos" class="stepper-pos"></span>
+          </div>
+          <div id="step-list"></div>
+        </div>
+        <div class="section">
+          <div class="pane-title">
+            <span>State Inspector</span>
+            <span id="inspector-node" style="color: var(--text-dim); font-weight: 500;"></span>
+          </div>
+          <table class="field-table"><tbody id="field-tbody"></tbody></table>
+        </div>
+      </div>
+    </aside>
+  </main>
+</div>
+<div id="drop-overlay" class="drop-overlay">Drop blood-explorer JSON file to load</div>
+<script id="blood-explorer-data" type="application/json"></script>
+<script>
+(function () {
+  const NODE_W = 214;
+  const NODE_H = 44;
+  const COL_GAP = 296;
+  const ROW_GAP = 72;
+  const SVG_NS = "http://www.w3.org/2000/svg";
+
+  const state = {
+    bundle: null,
+    selectedScenarioId: null,
+    activeStep: 0,
+    selectedNodeId: null,
+    onlyTrace: false,
+    zoom: 1,
+    panX: 0,
+    panY: 0,
+    playing: false,
+    timer: null,
+    drag: null,
+  };
+
+  const $ = (id) => document.getElementById(id);
+  const elMeta = $("pkg-meta");
+  const elCount = $("scenario-count");
+  const elList = $("scenario-list");
+  const elBadge = $("verdict-badge");
+  const elStats = $("graph-stats");
+  const elTraceOnly = $("trace-only-btn");
+  const elEmpty = $("canvas-empty");
+  const elSvg = $("graph-svg");
+  const elViewport = $("graph-viewport");
+  const elRightEmpty = $("right-empty");
+  const elRightContent = $("right-content");
+  const elDetail = $("detail-box");
+  const elTraceSec = $("trace-section");
+  const elStepPrev = $("step-prev");
+  const elStepPlay = $("step-play");
+  const elStepNext = $("step-next");
+  const elStepPos = $("step-pos");
+  const elStepList = $("step-list");
+  const elInspectorNode = $("inspector-node");
+  const elFieldTbody = $("field-tbody");
+  const elDrop = $("drop-overlay");
+
+  function fmtVal(v) {
+    if (Array.isArray(v)) return "[" + v.join(", ") + "]";
+    if (typeof v === "boolean") return v ? "true" : "false";
+    if (v === null || v === undefined) return "null";
+    return String(v);
+  }
+
+  function normalizePayload(raw) {
+    if (!raw || typeof raw !== "object") throw new Error("JSON root must be an object");
+    if (raw.scenarios && raw.results) {
+      return raw;
+    }
+    if (raw.scenarioId && Array.isArray(raw.nodes)) {
+      return {
+        schemaVersion: raw.schemaVersion || 1,
+        generatedAt: new Date().toISOString(),
+        packageName: raw.packageName || "model",
+        bloodVersion: raw.bloodVersion || "unknown",
+        scenarios: [{
+          id: raw.scenarioId,
+          label: raw.scenarioLabel || raw.scenarioId,
+          specType: raw.specType || "",
+          verdict: raw.verdict,
+          totalStates: raw.stats ? raw.stats.totalStates : raw.nodes.length,
+          totalEdges: raw.stats ? raw.stats.totalEdges : raw.edges.length,
+          durationMs: raw.stats ? raw.stats.durationMs : 0,
+          detail: raw.detail || "",
+          failureId: raw.failureId || "",
+          traceLen: Array.isArray(raw.trace) ? raw.trace.length : 0,
+        }],
+        results: { [raw.scenarioId]: raw },
+      };
+    }
+    throw new Error("Unrecognized JSON format. Expected a blood-explorer bundle or scenario result.");
+  }
+
+  function stopPlay() {
+    state.playing = false;
+    if (state.timer) {
+      clearInterval(state.timer);
+      state.timer = null;
+    }
+    elStepPlay.textContent = "Play";
+  }
+
+  function getActiveResult() {
+    if (!state.bundle || !state.selectedScenarioId) return null;
+    return state.bundle.results[state.selectedScenarioId] || null;
+  }
+
+  function selectScenario(id) {
+    stopPlay();
+    state.selectedScenarioId = id;
+    state.onlyTrace = false;
+    const res0 = state.bundle && state.bundle.results[id];
+    const maxDepth0 = res0 && res0.nodes ? res0.nodes.reduce((m, n) => Math.max(m, n.depth), 0) : 0;
+    const estWidth = 80 + maxDepth0 * COL_GAP + NODE_W;
+    const availW = elSvg.parentElement ? elSvg.parentElement.clientWidth : 800;
+    state.zoom = availW > 100 && estWidth > availW ? Math.max(0.45, +((availW - 24) / estWidth).toFixed(2)) : 1;
+    state.panX = 0;
+    state.panY = 0;
+    const res = getActiveResult();
+    if (res && res.trace && res.trace.length > 0) {
+      state.activeStep = res.trace.length - 1;
+      state.selectedNodeId = res.trace[state.activeStep].nodeId;
+    } else if (res && res.nodes && res.nodes.length > 0) {
+      state.activeStep = 0;
+      state.selectedNodeId = res.nodes[0].id;
+    } else {
+      state.activeStep = 0;
+      state.selectedNodeId = null;
+    }
+    render();
+  }
+
+  function layoutGraph(nodes) {
+    const byDepth = new Map();
+    for (const n of nodes) {
+      const list = byDepth.get(n.depth) || [];
+      list.push(n);
+      byDepth.set(n.depth, list);
+    }
+    const pos = new Map();
+    const depths = Array.from(byDepth.keys()).sort((a, b) => a - b);
+    for (const d of depths) {
+      const col = byDepth.get(d);
+      col.sort((a, b) => (a.onTrace !== b.onTrace ? (a.onTrace ? -1 : 1) : a.id - b.id));
+      col.forEach((n, idx) => {
+        pos.set(n.id, { x: 40 + d * COL_GAP, y: 44 + idx * ROW_GAP });
+      });
+    }
+    return pos;
+  }
+
+  function svgEl(tag, attrs) {
+    const el = document.createElementNS(SVG_NS, tag);
+    for (const [k, v] of Object.entries(attrs || {})) {
+      el.setAttribute(k, String(v));
+    }
+    return el;
+  }
+
+  function renderScenarios() {
+    elList.innerHTML = "";
+    if (!state.bundle) {
+      elCount.textContent = "";
+      return;
+    }
+    elCount.textContent = state.bundle.scenarios.length + " found";
+    for (const sc of state.bundle.scenarios) {
+      const btn = document.createElement("button");
+      btn.type = "button";
+      btn.className = "scenario-btn" + (sc.id === state.selectedScenarioId ? " selected" : "");
+      btn.dataset.bloodScenario = sc.id;
+      const head = document.createElement("div");
+      head.className = "scenario-head";
+      const idSpan = document.createElement("span");
+      idSpan.className = "scenario-id";
+      idSpan.textContent = sc.id;
+      const pill = document.createElement("span");
+      pill.className = "pill pill-" + sc.verdict;
+      pill.textContent = sc.verdict;
+      head.append(idSpan, pill);
+
+      const sub = document.createElement("div");
+      sub.className = "scenario-sub";
+      sub.textContent = sc.label;
+
+      const st = document.createElement("div");
+      st.className = "scenario-stats";
+      st.textContent =
+        sc.totalStates.toLocaleString() + " states | " +
+        sc.totalEdges.toLocaleString() + " edges | " +
+        sc.durationMs + "ms" +
+        (sc.traceLen > 0 ? " | " + (sc.traceLen - 1) + " steps" : "");
+
+      btn.append(head, sub, st);
+      btn.addEventListener("click", () => selectScenario(sc.id));
+      elList.appendChild(btn);
+    }
+  }
+
+  function renderGraph() {
+    const res = getActiveResult();
+    if (!res) {
+      elBadge.style.display = "none";
+      elBadge.textContent = "";
+      delete elBadge.dataset.bloodVerdictBadge;
+      elStats.style.display = "none";
+      elStats.textContent = "";
+      elTraceOnly.style.display = "none";
+      elEmpty.style.display = "flex";
+      elSvg.style.display = "none";
+      return;
+    }
+    elEmpty.style.display = "none";
+    elSvg.style.display = "block";
+    elBadge.style.display = "inline-block";
+    elBadge.className = "pill pill-" + res.verdict;
+    elBadge.dataset.bloodVerdictBadge = res.verdict;
+    elBadge.textContent = res.verdict + " | " + res.scenarioId;
+
+    const visibleNodes = state.onlyTrace && res.trace.length > 0
+      ? res.nodes.filter((n) => n.onTrace)
+      : res.nodes;
+    const visSet = new Set(visibleNodes.map((n) => n.id));
+    const visibleEdges = res.edges.filter((e) => visSet.has(e.from) && visSet.has(e.to) && (!state.onlyTrace || e.onTrace));
+
+    elStats.style.display = "inline-block";
+    const edgeSummary = visibleEdges.length > res.stats.totalEdges
+      ? visibleEdges.length + " edges (" + res.stats.totalEdges.toLocaleString() + " explored)"
+      : visibleEdges.length + "/" + res.stats.totalEdges.toLocaleString() + " edges";
+    elStats.textContent =
+      "Showing " + visibleNodes.length + "/" + res.stats.totalStates.toLocaleString() + " states | " + edgeSummary;
+
+    if (res.trace.length > 0) {
+      elTraceOnly.style.display = "inline-block";
+      elTraceOnly.className = state.onlyTrace ? "active" : "";
+      elTraceOnly.textContent = state.onlyTrace ? "Trace Only: ON" : "Trace Only";
+    } else {
+      elTraceOnly.style.display = "none";
+    }
+
+    const pos = layoutGraph(visibleNodes);
+    elViewport.innerHTML = "";
+    elViewport.setAttribute("transform", "translate(" + state.panX + ", " + (state.panY + 38) + ") scale(" + state.zoom + ")");
+
+    // Non-trace edges
+    for (const e of visibleEdges) {
+      if (e.onTrace) continue;
+      const p1 = pos.get(e.from);
+      const p2 = pos.get(e.to);
+      if (!p1 || !p2) continue;
+      const x1 = p1.x + NODE_W;
+      const y1 = p1.y + NODE_H / 2;
+      const x2 = p2.x;
+      const y2 = p2.y + NODE_H / 2;
+      const cx = (x1 + x2) / 2;
+      const d = e.from === e.to
+        ? "M " + (p1.x + NODE_W / 2) + " " + p1.y + " C " + (p1.x + NODE_W / 2 - 22) + " " + (p1.y - 28) + ", " + (p1.x + NODE_W / 2 + 22) + " " + (p1.y - 28) + ", " + (p1.x + NODE_W / 2 + 6) + " " + p1.y
+        : "M " + x1 + " " + y1 + " C " + cx + " " + y1 + ", " + cx + " " + y2 + ", " + x2 + " " + y2;
+      elViewport.appendChild(svgEl("path", {
+        d, fill: "none", stroke: "#334155", "stroke-width": 1.1,
+        "stroke-opacity": res.trace.length > 0 ? 0.35 : 0.65,
+        "marker-end": "url(#arrow-normal)",
+      }));
+    }
+
+    // Trace edges
+    for (const e of visibleEdges) {
+      if (!e.onTrace) continue;
+      const p1 = pos.get(e.from);
+      const p2 = pos.get(e.to);
+      if (!p1 || !p2) continue;
+      const isCurr = e.traceStep === state.activeStep;
+      const isPast = (e.traceStep || 999) <= state.activeStep;
+      const x1 = p1.x + NODE_W;
+      const y1 = p1.y + NODE_H / 2;
+      const x2 = p2.x;
+      const y2 = p2.y + NODE_H / 2;
+      const cx = (x1 + x2) / 2;
+      const d = "M " + x1 + " " + y1 + " C " + cx + " " + y1 + ", " + cx + " " + y2 + ", " + x2 + " " + y2;
+      elViewport.appendChild(svgEl("path", {
+        d, fill: "none",
+        stroke: isCurr ? "#fbbf24" : "#f87171",
+        "stroke-width": isCurr ? 2.8 : 2,
+        "stroke-opacity": isPast ? 1 : 0.45,
+        "marker-end": isCurr ? "url(#arrow-active)" : "url(#arrow-trace)",
+      }));
+      const lbl = svgEl("text", {
+        x: cx, y: (y1 + y2) / 2 - 6,
+        fill: isCurr ? "#fde68a" : "#fca5a5",
+        "font-size": 10, "font-weight": isCurr ? 700 : 500, "text-anchor": "middle",
+      });
+      lbl.textContent = e.traceStep + ". " + e.action;
+      elViewport.appendChild(lbl);
+    }
+
+    // Nodes
+    const activeTraceNodeId = res.trace[state.activeStep] ? res.trace[state.activeStep].nodeId : null;
+    for (const n of visibleNodes) {
+      const p = pos.get(n.id);
+      if (!p) continue;
+      const isSelected = n.id === state.selectedNodeId;
+      const isActiveStep = n.id === activeTraceNodeId;
+      let fill = "#111827";
+      let stroke = "#334155";
+      if (n.isViolation) { fill = "#3b1116"; stroke = "#f87171"; }
+      else if (n.isInitial) { fill = "#0f2e1f"; stroke = "#4ade80"; }
+      else if (n.onTrace) { fill = "#29151a"; stroke = "#ef4444"; }
+      if (isActiveStep) { stroke = "#fbbf24"; }
+      if (isSelected && !isActiveStep) { stroke = "#60a5fa"; }
+
+      const g = svgEl("g", {
+        transform: "translate(" + p.x + ", " + p.y + ")",
+        style: "cursor:pointer",
+        tabindex: "0",
+        role: "button",
+        "aria-label": n.label,
+      });
+      g.dataset.nodeId = String(n.id);
+      g.appendChild(svgEl("rect", {
+        width: NODE_W, height: NODE_H, rx: 8, ry: 8,
+        fill, stroke, "stroke-width": isActiveStep || isSelected ? 2.4 : 1.2,
+      }));
+      const t1 = svgEl("text", { x: 10, y: 18, fill: "#f8fafc", "font-size": 11, "font-weight": 700 });
+      t1.textContent = n.label.length > 32 ? n.label.slice(0, 31) + "..." : n.label;
+      const t2 = svgEl("text", { x: 10, y: 34, fill: "#94a3b8", "font-size": 10 });
+      t2.textContent = "depth " + n.depth + (n.traceSteps.length ? " | step " + n.traceSteps.join(",") : "");
+      g.append(t1, t2);
+      const activateNode = (ev) => {
+        ev.stopPropagation();
+        state.selectedNodeId = n.id;
+        if (n.traceSteps.length > 0) {
+          state.activeStep = n.traceSteps[0];
+        }
+        render();
+      };
+      g.addEventListener("click", activateNode);
+      g.addEventListener("keydown", (ev) => {
+        if (ev.key === "Enter" || ev.key === " ") {
+          ev.preventDefault();
+          activateNode(ev);
+        }
+      });
+      elViewport.appendChild(g);
+    }
+  }
+
+  function renderInspector() {
+    const res = getActiveResult();
+    if (!res) {
+      elRightEmpty.style.display = "block";
+      elRightContent.style.display = "none";
+      return;
+    }
+    elRightEmpty.style.display = "none";
+    elRightContent.style.display = "block";
+    elDetail.textContent = res.detail || res.verdict;
+
+    if (res.trace && res.trace.length > 0) {
+      elTraceSec.style.display = "block";
+      elStepPos.textContent = "Step " + state.activeStep + " / " + (res.trace.length - 1);
+      elStepPrev.disabled = state.activeStep <= 0;
+      elStepNext.disabled = state.activeStep >= res.trace.length - 1;
+      elStepList.innerHTML = "";
+      for (const t of res.trace) {
+        const b = document.createElement("button");
+        b.type = "button";
+        b.className = "step-item" + (t.step === state.activeStep ? " active" : "");
+        b.dataset.traceStep = String(t.step);
+        const left = document.createElement("span");
+        left.textContent = t.step === 0 ? "0. Initial state" : t.step + ". " + t.action;
+        const right = document.createElement("span");
+        right.className = "step-badge";
+        right.textContent = t.changedFields.length > 0 ? t.changedFields.length + " diff" : "S" + t.nodeId;
+        b.append(left, right);
+        b.addEventListener("click", () => {
+          stopPlay();
+          state.activeStep = t.step;
+          state.selectedNodeId = t.nodeId;
+          render();
+        });
+        elStepList.appendChild(b);
+      }
+    } else {
+      elTraceSec.style.display = "none";
+    }
+
+    const activeTraceEntry = res.trace[state.activeStep] || null;
+    const node = res.nodes.find((n) => n.id === state.selectedNodeId) || res.nodes[0] || null;
+    const diffMap = new Map();
+    if (activeTraceEntry && node && activeTraceEntry.nodeId === node.id) {
+      for (const d of activeTraceEntry.changedFields) {
+        diffMap.set(d.field, d);
+      }
+    }
+    elInspectorNode.textContent = node ? "S" + node.id : "";
+    elFieldTbody.innerHTML = "";
+    if (node) {
+      for (const [k, v] of Object.entries(node.fields)) {
+        const tr = document.createElement("tr");
+        const diff = diffMap.get(k);
+        if (diff) tr.className = "field-changed";
+        const tdK = document.createElement("td");
+        tdK.className = "field-name";
+        tdK.textContent = k;
+        const tdV = document.createElement("td");
+        tdV.className = "field-val";
+        if (diff) {
+          const bSpan = document.createElement("span");
+          bSpan.className = "field-before";
+          bSpan.textContent = fmtVal(diff.before);
+          const aSpan = document.createElement("span");
+          aSpan.className = "field-after";
+          aSpan.textContent = "-> " + fmtVal(diff.after);
+          tdV.append(bSpan, aSpan);
+        } else {
+          tdV.textContent = fmtVal(v);
+        }
+        tr.append(tdK, tdV);
+        elFieldTbody.appendChild(tr);
+      }
+    }
+  }
+
+  function render() {
+    if (state.bundle) {
+      elMeta.textContent = state.bundle.packageName + " | " + state.bundle.bloodVersion;
+    }
+    renderScenarios();
+    renderGraph();
+    renderInspector();
+  }
+
+  function loadBundle(raw) {
+    stopPlay();
+    state.bundle = normalizePayload(raw);
+    state.selectedScenarioId = null;
+    state.selectedNodeId = null;
+    state.activeStep = 0;
+    state.onlyTrace = false;
+    const violated = state.bundle.scenarios.find((s) => s.verdict === "VIOLATED");
+    const first = violated || state.bundle.scenarios[0];
+    if (first) selectScenario(first.id);
+    else render();
+  }
+
+  function loadFile(file) {
+    const reader = new FileReader();
+    reader.onload = () => {
+      try {
+        loadBundle(JSON.parse(String(reader.result || "")));
+      } catch (err) {
+        alert("Failed to load JSON: " + (err && err.message ? err.message : String(err)));
+      }
+    };
+    reader.readAsText(file);
+  }
+
+  // Controls
+  $("open-btn").addEventListener("click", () => $("file-input").click());
+  $("file-input").addEventListener("change", (ev) => {
+    const f = ev.target.files && ev.target.files[0];
+    if (f) loadFile(f);
+    ev.target.value = "";
+  });
+  elTraceOnly.addEventListener("click", () => { state.onlyTrace = !state.onlyTrace; render(); });
+  $("zoom-in-btn").addEventListener("click", () => { state.zoom = Math.min(2.4, +(state.zoom + 0.15).toFixed(2)); renderGraph(); });
+  $("zoom-out-btn").addEventListener("click", () => { state.zoom = Math.max(0.35, +(state.zoom - 0.15).toFixed(2)); renderGraph(); });
+  $("zoom-reset-btn").addEventListener("click", () => { state.zoom = 1; state.panX = 0; state.panY = 0; renderGraph(); });
+
+  elSvg.addEventListener("wheel", (e) => {
+    e.preventDefault();
+    const d = e.deltaY < 0 ? 0.1 : -0.1;
+    state.zoom = Math.max(0.3, Math.min(2.4, +(state.zoom + d).toFixed(2)));
+    renderGraph();
+  }, { passive: false });
+  elSvg.addEventListener("mousedown", (e) => {
+    state.drag = { sx: e.clientX, sy: e.clientY, ox: state.panX, oy: state.panY };
+    elSvg.classList.add("dragging");
+  });
+  window.addEventListener("mousemove", (e) => {
+    if (!state.drag) return;
+    state.panX = state.drag.ox + (e.clientX - state.drag.sx);
+    state.panY = state.drag.oy + (e.clientY - state.drag.sy);
+    renderGraph();
+  });
+  window.addEventListener("mouseup", () => {
+    state.drag = null;
+    elSvg.classList.remove("dragging");
+  });
+
+  elStepPrev.addEventListener("click", () => {
+    stopPlay();
+    const res = getActiveResult();
+    if (!res || state.activeStep <= 0) return;
+    state.activeStep--;
+    state.selectedNodeId = res.trace[state.activeStep].nodeId;
+    render();
+  });
+  elStepNext.addEventListener("click", () => {
+    stopPlay();
+    const res = getActiveResult();
+    if (!res || state.activeStep >= res.trace.length - 1) return;
+    state.activeStep++;
+    state.selectedNodeId = res.trace[state.activeStep].nodeId;
+    render();
+  });
+  elStepPlay.addEventListener("click", () => {
+    const res = getActiveResult();
+    if (!res || !res.trace.length) return;
+    if (state.playing) { stopPlay(); return; }
+    if (state.activeStep >= res.trace.length - 1) {
+      state.activeStep = 0;
+      state.selectedNodeId = res.trace[0].nodeId;
+      render();
+    }
+    state.playing = true;
+    elStepPlay.textContent = "Pause";
+    state.timer = setInterval(() => {
+      const r = getActiveResult();
+      if (!r || state.activeStep >= r.trace.length - 1) { stopPlay(); return; }
+      state.activeStep++;
+      state.selectedNodeId = r.trace[state.activeStep].nodeId;
+      render();
+    }, 900);
+  });
+
+  // Drag and drop
+  window.addEventListener("dragover", (e) => { e.preventDefault(); elDrop.classList.add("show"); });
+  window.addEventListener("dragleave", (e) => { if (e.target === elDrop) elDrop.classList.remove("show"); });
+  window.addEventListener("drop", (e) => {
+    e.preventDefault();
+    elDrop.classList.remove("show");
+    const f = e.dataTransfer && e.dataTransfer.files && e.dataTransfer.files[0];
+    if (f) loadFile(f);
+  });
+
+  // Auto-load embedded JSON if present
+  const embedded = $("blood-explorer-data");
+  if (embedded && embedded.textContent && embedded.textContent.trim().length > 0) {
+    try {
+      loadBundle(JSON.parse(embedded.textContent));
+    } catch (err) {
+      elMeta.textContent = "Failed to parse embedded JSON: " + err.message;
+    }
+  }
+
+  // Expose minimal hook for headless browser tests
+  window.__BLOOD_EXPLORER__ = { loadBundle, selectScenario, getState: () => state };
+})();
+</script>
+</body>
+</html>

@@ -1,0 +1,11 @@
+namespace lock_counter
+
+test "mutex prevents concurrent entry" {
+    let explored = verify.spec<CounterSpec, CounterState, CounterAction>(CounterSpec { enforce_lock: true }).try_explore(.{
+        name: "mutex_guarded",
+        max_states: Option.None,
+        max_depth: Option.None,
+        deadlock: false,
+    })
+    assert explored.verdict is .Proved { .. }
+}

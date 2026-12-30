@@ -1,0 +1,103 @@
+namespace lock_counter
+
+// Toy model of two workers entering a critical section guarded by a mutex.
+
+@derive(Copy, Eq, Hash)
+pub struct CounterState {
+    pub locked: bool
+    pub w1_in: bool
+    pub w2_in: bool
+    pub count: u8
+}
+
+@derive(Copy, Eq, Hash)
+pub enum CounterAction {
+    W1Enter
+    W1Leave
+    W2Enter
+    W2Leave
+}
+
+@derive(Copy, Eq)
+pub struct CounterSpec {
+    pub enforce_lock: bool
+}
+
+impl verify.Named<CounterAction> for CounterSpec {
+    fn action_name(m: CounterSpec, a: CounterAction) -> str {
+        let _ = m
+        match a {
+            .W1Enter => "W1.Enter",
+            .W1Leave => "W1.Leave",
+            .W2Enter => "W2.Enter",
+            .W2Leave => "W2.Leave",
+        }
+    }
+}
+
+impl verify.Model<CounterState, CounterAction> for CounterSpec {
+    fn init(m: CounterSpec, mut out: Vec<CounterState>) {
+        let _ = m
+        out.push(CounterState {
+            locked: false,
+            w1_in: false,
+            w2_in: false,
+            count: 0u8,
+        })
+    }
+
+    fn actions(m: CounterSpec, s: CounterState, mut out: Vec<CounterAction>) {
+        if !s.w1_in && s.count < 2u8 {
+            if !m.enforce_lock || !s.locked {
+                out.push(.W1Enter)
+            }
+        }
+        if s.w1_in {
+            out.push(.W1Leave)
+        }
+        if !s.w2_in && s.count < 2u8 {
+            if !m.enforce_lock || !s.locked {
+                out.push(.W2Enter)
+            }
+        }
+        if s.w2_in {
+            out.push(.W2Leave)
+        }
+    }
+
+    fn step(m: CounterSpec, s: CounterState, a: CounterAction) -> Option<CounterState> {
+        let _ = m
+        let next = s.clone()
+        match a {
+            .W1Enter => {
+                next.locked = true
+                next.w1_in = true
+                Option.Some(next)
+            },
+            .W1Leave => {
+                next.w1_in = false
+                next.locked = next.w2_in
+                next.count = s.count + 1u8
+                Option.Some(next)
+            },
+            .W2Enter => {
+                next.locked = true
+                next.w2_in = true
+                Option.Some(next)
+            },
+            .W2Leave => {
+                next.w2_in = false
+                next.locked = next.w1_in
+                next.count = s.count + 1u8
+                Option.Some(next)
+            },
+        }
+    }
+
+    fn check(m: CounterSpec, s: CounterState, mut broken: Vec<verify.FailureId>) {
+        let _ = m
+        if s.w1_in && s.w2_in {
+            broken.push(verify.FailureId.invariant("lock_counter", verify.FailureKind.Custom("mutual-exclusion")))
+        }
+    }
+}

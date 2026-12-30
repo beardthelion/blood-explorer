@@ -1,0 +1,26 @@
+{
+  "name": "blood-explorer",
+  "version": "0.1.0",
+  "description": "Standalone CLI and offline interactive state-graph viewer for Blood pkg/verify models.",
+  "license": "MIT",
+  "type": "module",
+  "bin": {
+    "blood-explorer": "./cli/blood-explorer.ts"
+  },
+  "exports": {
+    ".": "./core/index.ts",
+    "./core": "./core/index.ts",
+    "./embed": "./viewer/embed.ts",
+    "./viewer/ExplorerView": "./viewer/ExplorerView.tsx"
+  },
+  "engines": {
+    "node": ">=22.18.0"
+  },
+  "scripts": {
+    "test": "node --test test/core.test.ts test/cli.test.ts test/viewer.test.ts",
+    "test:core": "node --test test/core.test.ts",
+    "test:cli": "node --test test/cli.test.ts",
+    "test:viewer": "node --test test/viewer.test.ts",
+    "roam:sync": "node roam/sync-core.ts"
+  }
+}

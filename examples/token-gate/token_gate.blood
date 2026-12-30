@@ -1,0 +1,146 @@
+namespace token_gate
+
+// Toy model of a single-use invite token with concurrent redeem and revoke.
+// When atomic_consume is false, a client can pass the validity check before
+// revoke or a second client runs, then still mint a session.
+
+@derive(Copy, Eq, Hash)
+pub struct GateState {
+    pub token_active: bool
+    pub token_revoked: bool
+    pub client_a_checked: bool
+    pub client_b_checked: bool
+    pub sessions_minted: u8
+    pub minted_after_revoke: bool
+}
+
+@derive(Copy, Eq, Hash)
+pub enum GateAction {
+    ClientACheck
+    ClientBCheck
+    ClientAConsume
+    ClientBConsume
+    AdminRevoke
+}
+
+@derive(Copy, Eq)
+pub struct GateSpec {
+    pub atomic_consume: bool
+}
+
+impl verify.Named<GateAction> for GateSpec {
+    fn action_name(m: GateSpec, a: GateAction) -> str {
+        let _ = m
+        match a {
+            .ClientACheck => "ClientA.Check",
+            .ClientBCheck => "ClientB.Check",
+            .ClientAConsume => "ClientA.Consume",
+            .ClientBConsume => "ClientB.Consume",
+            .AdminRevoke => "Admin.Revoke",
+        }
+    }
+}
+
+impl verify.Model<GateState, GateAction> for GateSpec {
+    fn init(m: GateSpec, mut out: Vec<GateState>) {
+        let _ = m
+        out.push(GateState {
+            token_active: true,
+            token_revoked: false,
+            client_a_checked: false,
+            client_b_checked: false,
+            sessions_minted: 0u8,
+            minted_after_revoke: false,
+        })
+    }
+
+    fn actions(m: GateSpec, s: GateState, mut out: Vec<GateAction>) {
+        let _ = m
+        if s.token_active && !s.client_a_checked {
+            out.push(.ClientACheck)
+        }
+        if s.token_active && !s.client_b_checked {
+            out.push(.ClientBCheck)
+        }
+        if s.client_a_checked {
+            out.push(.ClientAConsume)
+        }
+        if s.client_b_checked {
+            out.push(.ClientBConsume)
+        }
+        if s.token_active && !s.token_revoked {
+            out.push(.AdminRevoke)
+        }
+    }
+
+    fn step(m: GateSpec, s: GateState, a: GateAction) -> Option<GateState> {
+        let next = s.clone()
+        match a {
+            .ClientACheck => {
+                next.client_a_checked = true
+                Option.Some(next)
+            },
+            .ClientBCheck => {
+                next.client_b_checked = true
+                Option.Some(next)
+            },
+            .ClientAConsume => {
+                if m.atomic_consume {
+                    if !s.token_active || s.token_revoked {
+                        next.client_a_checked = false
+                        Option.Some(next)
+                    } else {
+                        next.token_active = false
+                        next.client_a_checked = false
+                        next.sessions_minted = s.sessions_minted + 1u8
+                        Option.Some(next)
+                    }
+                } else {
+                    next.token_active = false
+                    next.client_a_checked = false
+                    next.sessions_minted = s.sessions_minted + 1u8
+                    if s.token_revoked {
+                        next.minted_after_revoke = true
+                    }
+                    Option.Some(next)
+                }
+            },
+            .ClientBConsume => {
+                if m.atomic_consume {
+                    if !s.token_active || s.token_revoked {
+                        next.client_b_checked = false
+                        Option.Some(next)
+                    } else {
+                        next.token_active = false
+                        next.client_b_checked = false
+                        next.sessions_minted = s.sessions_minted + 1u8
+                        Option.Some(next)
+                    }
+                } else {
+                    next.token_active = false
+                    next.client_b_checked = false
+                    next.sessions_minted = s.sessions_minted + 1u8
+                    if s.token_revoked {
+                        next.minted_after_revoke = true
+                    }
+                    Option.Some(next)
+                }
+            },
+            .AdminRevoke => {
+                next.token_active = false
+                next.token_revoked = true
+                Option.Some(next)
+            },
+        }
+    }
+
+    fn check(m: GateSpec, s: GateState, mut broken: Vec<verify.FailureId>) {
+        let _ = m
+        if s.sessions_minted > 1u8 {
+            broken.push(verify.FailureId.invariant("token_gate", verify.FailureKind.Custom("single-use")))
+        }
+        if s.minted_after_revoke {
+            broken.push(verify.FailureId.invariant("token_gate", verify.FailureKind.Custom("redeem-after-revoke")))
+        }
+    }
+}

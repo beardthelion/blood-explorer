@@ -1,0 +1,19 @@
+namespace token_gate
+
+pub fn is_proved(atomic: bool, label: str) -> bool {
+    let explored = verify.spec<GateSpec, GateState, GateAction>(GateSpec { atomic_consume: atomic }).try_explore(.{
+        name: label.clone(),
+        max_states: Option.None,
+        max_depth: Option.None,
+        deadlock: false,
+    })
+    explored.verdict is .Proved { .. }
+}
+
+test "atomic consume enforces single-use and revoke" {
+    assert is_proved(true, "token_gate_atomic")
+}
+
+test "non-atomic consume violates single-use or revoke under race" {
+    assert !is_proved(false, "token_gate_race")
+}

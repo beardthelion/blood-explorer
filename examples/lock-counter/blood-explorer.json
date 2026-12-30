@@ -1,0 +1,18 @@
+{
+  "scenarios": [
+    {
+      "id": "mutex_guarded",
+      "label": "Mutex enforced (PROVED)",
+      "specType": "CounterSpec",
+      "modelExpr": "CounterSpec { enforce_lock: true }",
+      "expectedHint": "PROVED"
+    },
+    {
+      "id": "unlocked_mutant",
+      "label": "Lock check disabled (VIOLATED)",
+      "specType": "CounterSpec",
+      "modelExpr": "CounterSpec { enforce_lock: false }",
+      "expectedHint": "VIOLATED"
+    }
+  ]
+}

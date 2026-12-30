@@ -16,7 +16,7 @@ Same model with atomic consume proved across all reachable states:
 
 ## Requirements
 
-- [Blood](https://github.com/anomalyco/blood) (`0.0.22` or `0.0.27`) on `PATH` (or pass `--blood /path/to/blood` / set `BLOOD_BIN`). See the [Blood repository](https://github.com/anomalyco/blood) for installation instructions. Blood `0.0.28` is now out; `blood-explorer` has not yet been tested against `0.0.28`.
+- [Blood](https://github.com/anomalyco/blood) (`0.0.22`, `0.0.27`, or `0.0.28`) on `PATH` (or pass `--blood /path/to/blood` / set `BLOOD_BIN`). See the [Blood repository](https://github.com/anomalyco/blood) for installation instructions.
 - Node.js `>= 22.18` (tested on Node 24) or Bun `>= 1.1`
 - Zero runtime npm dependencies for `core/`, `cli/`, and `viewer/`
 
@@ -164,7 +164,7 @@ Blood's built-in `pkg/verify` statechart renderer outputs static Mermaid diagram
 
 ## Supported Blood Versions and Known Limits
 
-- **Tested with**: Blood `0.0.22` and `0.0.27`. Blood is pre-alpha and package/verify APIs change between releases (`0.0.28` is not yet tested).
+- **Tested with**: Blood `0.0.22`, `0.0.27`, and `0.0.28`. Blood is pre-alpha and package/verify APIs change between releases.
 - **Execution model**: running a model compiles and executes the target Blood package via `blood run`.
 - **Top-level `.blood` files only**: discovery and staging currently scan `.blood` files directly in the package root, not nested subdirectories.
 - **Struct field parsing**: `parseStructFields` expects one struct field per line. Flat structs with booleans, integer primitives, strings, and fixed-size primitive arrays are decoded natively; nested structs or enums fall back to stringified field values.

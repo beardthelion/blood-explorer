@@ -6,7 +6,7 @@ Thin Pi Roam plugin wrapper over `blood-explorer` (`blood-explorer/core` and `bl
 
 - Pi Roam `^1.12.0` (`@earendil-works/pi-roam`)
 - Node.js `>= 26.15.1` for the Pi Roam plugin runtime (declared in `roam/package.json`; the standalone `blood-explorer` CLI and `core/` library run on Node.js `>= 22.18.0` or Bun `>= 1.1`)
-- Blood `0.0.22` or `0.0.27` on `PATH` (or set `BLOOD_BIN` in the environment where Pi Roam runs)
+- Blood `0.0.22`, `0.0.27`, or `0.0.28` on `PATH` (or set `BLOOD_BIN` in the environment where Pi Roam runs)
 - Workspace `editor` role to scan or run Blood packages (exploring a package compiles and executes that package's Blood code on the host; `viewer` role is read-only)
 
 ## Install

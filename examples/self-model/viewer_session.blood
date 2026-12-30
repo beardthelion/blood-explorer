@@ -1,0 +1,211 @@
+namespace self_model
+
+// Dogfood model of the blood-explorer viewer and Pi Roam session.
+// Mirrors viewer/index.html (loadBundle, selectScenario, node and trace-step
+// selection), viewer/ExplorerView.tsx (scenario buttons run a scenario), and
+// roam/server.ts + roam/contract.ts (scanPackage, runScenario, runAllVerdicts,
+// write methods gated to the editor role).
+//
+// loaded: 0 empty bundle, 1 package A, 2 package B
+// shown:  package that owns the displayed result, 0 when nothing is displayed
+// nodes / trace_len: size of package A's graph (3 nodes, 3 trace entries) or
+// package B's graph (2 nodes, 2 trace entries)
+// cursor: selected node, kept equal to the active trace step (stepping the
+// trace moves the selection to that step's node)
+// v_* flags exist only to give each state a readable graph label
+
+@derive(Copy, Eq, Hash)
+pub struct SessionState {
+    pub loaded: u8
+    pub shown: u8
+    pub nodes: u8
+    pub cursor: u8
+    pub has_sel: bool
+    pub trace_len: u8
+    pub participant_ran: bool
+    pub v_empty: bool
+    pub v_showing_a: bool
+    pub v_showing_b: bool
+    pub v_stale: bool
+    pub v_participant_ran: bool
+}
+
+@derive(Copy, Eq, Hash)
+pub enum SessionAction {
+    EditorLoadA
+    EditorLoadB
+    EditorLoadEmpty
+    EditorRunAllEmpty
+    EditorSelectNextNode
+    EditorStepPrev
+    ParticipantRunA
+    ParticipantLoadEmpty
+}
+
+@derive(Copy, Eq)
+pub struct SessionSpec {
+    pub clear_on_empty: bool
+    pub editor_gate: bool
+}
+
+impl verify.Named<SessionAction> for SessionSpec {
+    fn action_name(m: SessionSpec, a: SessionAction) -> str {
+        let _ = m
+        match a {
+            .EditorLoadA => "Editor.LoadA",
+            .EditorLoadB => "Editor.LoadB",
+            .EditorLoadEmpty => "Editor.LoadEmpty",
+            .EditorRunAllEmpty => "Editor.RunAllEmpty",
+            .EditorSelectNextNode => "Editor.SelectNextNode",
+            .EditorStepPrev => "Editor.StepPrev",
+            .ParticipantRunA => "Participant.RunA",
+            .ParticipantLoadEmpty => "Participant.LoadEmpty",
+        }
+    }
+}
+
+fn label_state(s: SessionState) -> SessionState {
+    let next = s.clone()
+    next.v_stale = next.shown != 0u8 && next.shown != next.loaded
+    next.v_participant_ran = next.participant_ran
+    next.v_showing_a = !next.v_stale && !next.participant_ran && next.shown == 1u8
+    next.v_showing_b = !next.v_stale && !next.participant_ran && next.shown == 2u8
+    next.v_empty = !next.v_stale && !next.participant_ran && next.shown == 0u8 && next.loaded == 0u8
+    next
+}
+
+fn show_package(s: SessionState, pkg: u8) -> SessionState {
+    let next = s.clone()
+    next.loaded = pkg
+    next.shown = pkg
+    if pkg == 1u8 {
+        next.nodes = 3u8
+        next.trace_len = 3u8
+        next.cursor = 2u8
+        next.has_sel = true
+    } else {
+        next.nodes = 2u8
+        next.trace_len = 2u8
+        next.cursor = 1u8
+        next.has_sel = true
+    }
+    label_state(next)
+}
+
+// EditorLoadA/B stand for scanPackage and runScenario on that package.
+// EditorRunAllEmpty is runAllVerdicts on a package with no scenarios.
+// Empty bundle: loadBundle resets selection; scanPackage and runAllVerdicts
+// clear result-json. With clear_on_empty false, the previous result stays up.
+fn load_empty(m: SessionSpec, s: SessionState) -> SessionState {
+    let next = s.clone()
+    next.loaded = 0u8
+    if m.clear_on_empty {
+        next.shown = 0u8
+        next.nodes = 0u8
+        next.trace_len = 0u8
+        next.cursor = 0u8
+        next.has_sel = false
+    }
+    label_state(next)
+}
+
+impl verify.Model<SessionState, SessionAction> for SessionSpec {
+    fn init(m: SessionSpec, mut out: Vec<SessionState>) {
+        let _ = m
+        out.push(SessionState {
+            loaded: 0u8,
+            shown: 0u8,
+            nodes: 0u8,
+            cursor: 0u8,
+            has_sel: false,
+            trace_len: 0u8,
+            participant_ran: false,
+            v_empty: true,
+            v_showing_a: false,
+            v_showing_b: false,
+            v_stale: false,
+            v_participant_ran: false,
+        })
+    }
+
+    fn actions(m: SessionSpec, s: SessionState, mut out: Vec<SessionAction>) {
+        let _ = m
+        if s.loaded != 1u8 || s.shown != 1u8 {
+            out.push(.EditorLoadA)
+        }
+        if s.loaded != 2u8 || s.shown != 2u8 {
+            out.push(.EditorLoadB)
+        }
+        if s.loaded != 0u8 || s.shown != 0u8 {
+            out.push(.EditorLoadEmpty)
+            out.push(.EditorRunAllEmpty)
+        }
+        if s.has_sel && s.nodes > 1u8 {
+            out.push(.EditorSelectNextNode)
+        }
+        if s.has_sel && s.cursor > 0u8 {
+            out.push(.EditorStepPrev)
+        }
+        if !m.editor_gate {
+            out.push(.ParticipantRunA)
+            if s.loaded != 0u8 || s.shown != 0u8 {
+                out.push(.ParticipantLoadEmpty)
+            }
+        }
+    }
+
+    fn step(m: SessionSpec, s: SessionState, a: SessionAction) -> Option<SessionState> {
+        match a {
+            .EditorLoadA => Option.Some(show_package(s, 1u8)),
+            .EditorLoadB => Option.Some(show_package(s, 2u8)),
+            .EditorLoadEmpty => Option.Some(load_empty(m, s)),
+            .EditorRunAllEmpty => Option.Some(load_empty(m, s)),
+            .EditorSelectNextNode => {
+                let next = s.clone()
+                next.cursor = (s.cursor + 1u8) % s.nodes
+                Option.Some(label_state(next))
+            },
+            .EditorStepPrev => {
+                let next = s.clone()
+                next.cursor = s.cursor - 1u8
+                Option.Some(label_state(next))
+            },
+            .ParticipantRunA => {
+                if m.editor_gate {
+                    Option.Some(s)
+                } else {
+                    let next = show_package(s, 1u8)
+                    next.participant_ran = true
+                    Option.Some(label_state(next))
+                }
+            },
+            .ParticipantLoadEmpty => {
+                if m.editor_gate {
+                    Option.Some(s)
+                } else {
+                    let next = load_empty(m, s)
+                    next.participant_ran = true
+                    Option.Some(label_state(next))
+                }
+            },
+        }
+    }
+
+    fn check(m: SessionSpec, s: SessionState, mut broken: Vec<verify.FailureId>) {
+        let _ = m
+        if s.shown != 0u8 && s.shown != s.loaded {
+            broken.push(verify.FailureId.invariant("viewer_session", verify.FailureKind.Custom("no-stale-result")))
+        }
+        let sel_ok = if s.shown == 0u8 {
+            !s.has_sel && s.cursor == 0u8
+        } else {
+            s.has_sel && s.cursor < s.nodes && s.cursor < s.trace_len
+        }
+        if !sel_ok {
+            broken.push(verify.FailureId.invariant("viewer_session", verify.FailureKind.Custom("valid-selection")))
+        }
+        if s.participant_ran {
+            broken.push(verify.FailureId.invariant("viewer_session", verify.FailureKind.Custom("editor-only-run")))
+        }
+    }
+}

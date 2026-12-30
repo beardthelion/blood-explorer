@@ -1,0 +1,210 @@
+namespace self_model
+
+// Dogfood model of the blood-explorer staging and graph-extraction pipeline.
+// Mirrors core/driver.ts stagePackage (temp dir created, removed again when
+// staging throws) and core/runner.ts runBloodScenario (finally removes the
+// staging dir after a successful run or a build/run error), plus the driver's
+// initial-state deduplication and its skip of outgoing edges from the
+// violating terminal state.
+//
+// phase: 0 idle, 1 created, 2 staged, 3 explored, 4 finished
+// outcome: 0 none yet, 1 ok, 2 staging error, 3 build error
+
+@derive(Copy, Eq, Hash)
+pub struct PipelineState {
+    pub phase: u8
+    pub stage_dir: bool
+    pub outcome: u8
+    pub extracted: bool
+    pub violating: bool
+    pub dup_inits: bool
+    pub total_edges: u8
+    pub rendered_edges: u8
+    pub edges_from_violation: bool
+    pub init_flags_exact: bool
+    pub v_idle: bool
+    pub v_created: bool
+    pub v_staged: bool
+    pub v_explored: bool
+    pub v_done_ok: bool
+    pub v_stage_error: bool
+    pub v_build_error: bool
+    pub v_leak: bool
+    pub v_bad_edges: bool
+    pub v_dup_inits: bool
+}
+
+@derive(Copy, Eq, Hash)
+pub enum PipelineAction {
+    CreateStageDir
+    StageFiles
+    StageError
+    BuildError
+    RunOk
+    RunOkDupInits
+    ExtractGraph
+    Cleanup
+}
+
+@derive(Copy, Eq)
+pub struct PipelineSpec {
+    pub cleanup_on_stage_error: bool
+    pub skip_violation_edges: bool
+    pub dedup_inits: bool
+}
+
+impl verify.Named<PipelineAction> for PipelineSpec {
+    fn action_name(m: PipelineSpec, a: PipelineAction) -> str {
+        let _ = m
+        match a {
+            .CreateStageDir => "Stage.CreateDir",
+            .StageFiles => "Stage.CopyFiles",
+            .StageError => "Stage.Error",
+            .BuildError => "Build.Error",
+            .RunOk => "Run.Ok",
+            .RunOkDupInits => "Run.OkDupInits",
+            .ExtractGraph => "Graph.Extract",
+            .Cleanup => "Stage.Cleanup",
+        }
+    }
+}
+
+fn label_pipe(s: PipelineState) -> PipelineState {
+    let next = s.clone()
+    next.v_leak = next.phase == 4u8 && next.stage_dir
+    next.v_bad_edges = next.rendered_edges > next.total_edges || next.edges_from_violation
+    next.v_idle = next.phase == 0u8
+    next.v_created = next.phase == 1u8
+    next.v_staged = next.phase == 2u8
+    next.v_explored = next.phase == 3u8 && !next.v_bad_edges && !next.dup_inits
+    next.v_dup_inits = next.dup_inits && next.init_flags_exact && !next.v_bad_edges && next.phase != 4u8
+    let fin = next.phase == 4u8 && !next.v_leak
+    next.v_done_ok = fin && next.outcome == 1u8
+    next.v_stage_error = fin && next.outcome == 2u8
+    next.v_build_error = fin && next.outcome == 3u8
+    next
+}
+
+impl verify.Model<PipelineState, PipelineAction> for PipelineSpec {
+    fn init(m: PipelineSpec, mut out: Vec<PipelineState>) {
+        let _ = m
+        out.push(PipelineState {
+            phase: 0u8,
+            stage_dir: false,
+            outcome: 0u8,
+            extracted: false,
+            violating: false,
+            dup_inits: false,
+            total_edges: 0u8,
+            rendered_edges: 0u8,
+            edges_from_violation: false,
+            init_flags_exact: true,
+            v_idle: true,
+            v_created: false,
+            v_staged: false,
+            v_explored: false,
+            v_done_ok: false,
+            v_stage_error: false,
+            v_build_error: false,
+            v_leak: false,
+            v_bad_edges: false,
+            v_dup_inits: false,
+        })
+    }
+
+    fn actions(m: PipelineSpec, s: PipelineState, mut out: Vec<PipelineAction>) {
+        let _ = m
+        if s.phase == 0u8 {
+            out.push(.CreateStageDir)
+        }
+        if s.phase == 1u8 {
+            out.push(.StageFiles)
+            out.push(.StageError)
+        }
+        if s.phase == 2u8 {
+            out.push(.BuildError)
+            out.push(.RunOk)
+            out.push(.RunOkDupInits)
+        }
+        if s.phase == 3u8 && !s.extracted {
+            out.push(.ExtractGraph)
+        }
+        if s.phase == 3u8 && s.extracted {
+            out.push(.Cleanup)
+        }
+    }
+
+    fn step(m: PipelineSpec, s: PipelineState, a: PipelineAction) -> Option<PipelineState> {
+        let next = s.clone()
+        match a {
+            .CreateStageDir => {
+                next.phase = 1u8
+                next.stage_dir = true
+                Option.Some(label_pipe(next))
+            },
+            .StageFiles => {
+                next.phase = 2u8
+                Option.Some(label_pipe(next))
+            },
+            .StageError => {
+                // stagePackage removes the new dir before rethrowing.
+                next.phase = 4u8
+                next.outcome = 2u8
+                next.stage_dir = !m.cleanup_on_stage_error
+                Option.Some(label_pipe(next))
+            },
+            .BuildError => {
+                next.phase = 4u8
+                next.outcome = 3u8
+                next.stage_dir = false
+                Option.Some(label_pipe(next))
+            },
+            .RunOk => {
+                next.phase = 3u8
+                next.outcome = 1u8
+                Option.Some(label_pipe(next))
+            },
+            .RunOkDupInits => {
+                next.phase = 3u8
+                next.outcome = 1u8
+                next.dup_inits = true
+                Option.Some(label_pipe(next))
+            },
+            .ExtractGraph => {
+                next.extracted = true
+                next.violating = true
+                next.total_edges = 8u8
+                if m.skip_violation_edges {
+                    next.rendered_edges = 8u8
+                    next.edges_from_violation = false
+                } else {
+                    // Recomputed transitions leaving the violating state: 10/8 edges.
+                    next.rendered_edges = 10u8
+                    next.edges_from_violation = true
+                }
+                if next.dup_inits && !m.dedup_inits {
+                    next.init_flags_exact = false
+                }
+                Option.Some(label_pipe(next))
+            },
+            .Cleanup => {
+                next.phase = 4u8
+                next.stage_dir = false
+                Option.Some(label_pipe(next))
+            },
+        }
+    }
+
+    fn check(m: PipelineSpec, s: PipelineState, mut broken: Vec<verify.FailureId>) {
+        let _ = m
+        if s.phase == 4u8 && s.stage_dir {
+            broken.push(verify.FailureId.invariant("staging_pipeline", verify.FailureKind.Custom("no-staging-leak")))
+        }
+        if s.rendered_edges > s.total_edges || s.edges_from_violation {
+            broken.push(verify.FailureId.invariant("staging_pipeline", verify.FailureKind.Custom("edges-within-explored")))
+        }
+        if !s.init_flags_exact {
+            broken.push(verify.FailureId.invariant("staging_pipeline", verify.FailureKind.Custom("initial-flag-exact")))
+        }
+    }
+}

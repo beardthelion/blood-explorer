@@ -51,6 +51,35 @@ With Bun, replace `node` with `bun`:
 bun cli/blood-explorer.ts examples/lock-counter --all --html lock-counter.html
 ```
 
+## Dogfooding (`examples/self-model`)
+
+`examples/self-model` is a Blood `pkg/verify` model of `blood-explorer` itself. It covers two state machines from this repo:
+
+- **Viewer and Roam session** (`viewer_session.blood`): bundle loading for an empty bundle or package A or B, `runAllVerdicts`, node and trace-step selection, and the Roam editor gate. Invariants: `no-stale-result`, `valid-selection`, `editor-only-run`.
+- **Staging and graph extraction** (`staging_pipeline.blood`): temp staging dir lifecycle including staging and build errors, initial-state deduplication, and edge extraction around a violating terminal state. Invariants: `no-staging-leak`, `edges-within-explored`, `initial-flag-exact`.
+
+Each machine has a proved scenario matching the current code, plus mutants that reintroduce bugs fixed during review.
+
+```sh
+# List the six self-model scenarios (exits 0)
+node cli/blood-explorer.ts examples/self-model --list
+
+# Explore all six (exits 1 because the four mutants are intentionally VIOLATED)
+node cli/blood-explorer.ts examples/self-model --all --html self-model.html
+
+# Check the Blood tests directly
+cd examples/self-model && blood test
+```
+
+| Scenario | Verdict | Reproduces |
+| --- | --- | --- |
+| `viewer_session_fixed` | PROVED | Current viewer and Roam session behavior |
+| `viewer_session_stale_mutant` | VIOLATED | Empty-bundle load or `runAllVerdicts` leaves the previous package's result on screen |
+| `viewer_session_participant_mutant` | VIOLATED | A non-editor participant triggers a run |
+| `staging_pipeline_fixed` | PROVED | Current staging cleanup and graph extraction |
+| `staging_pipeline_leak_mutant` | VIOLATED | Staging error leaves the temp staging dir behind |
+| `staging_pipeline_edges_mutant` | VIOLATED | Outgoing edges emitted from the violating state (`10/8 edges`) |
+
 ## Running on Your Own Package
 
 1. Point `blood-explorer` at any directory containing `package.blood` and top-level `.blood` files with an `impl verify.Model<S, A> for M` (and optional `impl verify.Named<A> for M` for action labels):
@@ -130,7 +159,7 @@ Blood's built-in `pkg/verify` statechart renderer outputs static Mermaid diagram
 - `cli/`: zero-dependency CLI wrapper around `core/` and `viewer/embed.ts`.
 - `viewer/`: self-contained offline `index.html`, `embed.ts` helper, and reusable React `ExplorerView.tsx`.
 - `roam/`: optional Pi Roam plugin (`beardthelion.blood-explorer`) built as a thin wrapper over `core/` and `viewer/ExplorerView.tsx`. See `roam/README.md`.
-- `examples/`: small self-contained Blood models (`token-gate`, `lock-counter`).
+- `examples/`: small self-contained Blood models (`token-gate`, `lock-counter`, and the dogfood `self-model`).
 - `SCHEMA.md`: versioned JSON schema (`schemaVersion: 1`) and manifest specification.
 
 ## Supported Blood Versions and Known Limits

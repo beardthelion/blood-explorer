@@ -1,0 +1,52 @@
+namespace self_model
+
+pub fn session_holds(clear_on_empty: bool, editor_gate: bool, label: str) -> bool {
+    let explored = verify.spec<SessionSpec, SessionState, SessionAction>(SessionSpec {
+        clear_on_empty: clear_on_empty,
+        editor_gate: editor_gate,
+    }).try_explore(.{
+        name: label.clone(),
+        max_states: Option.None,
+        max_depth: Option.None,
+        deadlock: false,
+    })
+    explored.verdict is .Proved { .. }
+}
+
+pub fn pipeline_holds(cleanup_on_stage_error: bool, skip_violation_edges: bool, label: str) -> bool {
+    let explored = verify.spec<PipelineSpec, PipelineState, PipelineAction>(PipelineSpec {
+        cleanup_on_stage_error: cleanup_on_stage_error,
+        skip_violation_edges: skip_violation_edges,
+        dedup_inits: true,
+    }).try_explore(.{
+        name: label.clone(),
+        max_states: Option.None,
+        max_depth: Option.None,
+        deadlock: false,
+    })
+    explored.verdict is .Proved { .. }
+}
+
+test "viewer session keeps results, selection, and runs editor-only" {
+    assert session_holds(true, true, "viewer_session_fixed")
+}
+
+test "stale result mutant keeps the prior result after an empty load" {
+    assert !session_holds(false, true, "viewer_session_stale_mutant")
+}
+
+test "participant mutant lets a non-editor trigger a run" {
+    assert !session_holds(true, false, "viewer_session_participant_mutant")
+}
+
+test "staging pipeline cleans up and extracts exact edges and initial flags" {
+    assert pipeline_holds(true, true, "staging_pipeline_fixed")
+}
+
+test "staging leak mutant leaves the temp dir after a staging error" {
+    assert !pipeline_holds(false, true, "staging_pipeline_leak_mutant")
+}
+
+test "edge mutant emits outgoing edges from the violating state" {
+    assert !pipeline_holds(true, false, "staging_pipeline_edges_mutant")
+}

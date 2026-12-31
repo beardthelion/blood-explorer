@@ -7,6 +7,7 @@ import {
 	DEFAULT_BLOOD_BIN,
 	diffBundles,
 	formatDiffMarkdown,
+	formatTraceExport,
 	formatDiffTerminal,
 	resolveDiffTarget,
 	runBloodBundle,
@@ -62,6 +63,7 @@ Exit codes:
 
 const HELP_TEXT = `Usage: blood-explorer <package-dir> [options]
        blood-explorer diff <before> <after> [options]
+       blood-explorer export <package-dir|bundle.json> [options]
 
 Explore Blood pkg/verify models, emit versioned JSON, and optionally generate a
 self-contained offline HTML viewer.
@@ -282,7 +284,92 @@ async function runDiffCommand(argv: string[]): Promise<number> {
 	return diff.hasRegression ? 1 : 0;
 }
 
+const EXPORT_HELP_TEXT = `Usage: blood-explorer export <package-dir|bundle.json> [options]
+
+Export a counterexample trace as a JSON action sequence or starter replay
+test harness (TypeScript, Rust, or Go).
+
+Options:
+  --scenario NAME   Scenario id to export (defaults to first scenario with a trace).
+  --format FMT      Output format: json (default), ts, rust, or go.
+  --out FILE        Write exported output to FILE instead of stdout.
+  --blood PATH      Path to the blood binary when exporting from a package dir.
+  --deadlock        Check deadlocks when exploring a package dir.
+  -h, --help        Show this help message.
+`;
+
+async function runExportCommand(argv: string[]): Promise<number> {
+	let targetSpec: string | null = null;
+	let scenarioId: string | null = null;
+	let format: "json" | "ts" | "rust" | "go" = "json";
+	let outPath: string | null = null;
+	let bloodBin = DEFAULT_BLOOD_BIN;
+	let checkDeadlock = false;
+
+	for (let i = 0; i < argv.length; i++) {
+		const tok = argv[i];
+		if (tok === "-h" || tok === "--help") {
+			process.stdout.write(EXPORT_HELP_TEXT);
+			return 0;
+		} else if (tok === "--scenario" || tok === "-s") {
+			const v = argv[++i];
+			if (!v) throw new BloodUsageError("--scenario requires a scenario id");
+			scenarioId = v;
+		} else if (tok === "--format") {
+			const v = argv[++i];
+			if (v !== "json" && v !== "ts" && v !== "rust" && v !== "go") {
+				throw new BloodUsageError(`--format must be json, ts, rust, or go, got: ${v ?? "(missing)"}`);
+			}
+			format = v;
+		} else if (tok === "--out" || tok === "-o") {
+			const v = argv[++i];
+			if (!v) throw new BloodUsageError("--out requires a file path");
+			outPath = v;
+		} else if (tok === "--blood") {
+			const v = argv[++i];
+			if (!v) throw new BloodUsageError("--blood requires a binary path");
+			bloodBin = v.includes("/") || v.includes("\\") || v.startsWith(".") ? resolve(v) : v;
+		} else if (tok === "--deadlock") {
+			checkDeadlock = true;
+		} else if (tok.startsWith("-")) {
+			throw new BloodUsageError(`Unknown option for export: ${tok}`);
+		} else if (!targetSpec) {
+			targetSpec = tok;
+		} else {
+			throw new BloodUsageError(`Unexpected positional argument for export: ${tok}`);
+		}
+	}
+
+	if (!targetSpec) {
+		throw new BloodUsageError("export requires a <package-dir> or <bundle.json>");
+	}
+
+	const resolved = await resolveDiffTarget(targetSpec, { bloodBin, checkDeadlock });
+	const bundle = resolved.bundle;
+	const chosen = scenarioId
+		? bundle.results[scenarioId]
+		: bundle.scenarios.map((s) => bundle.results[s.id]).find((r) => r && r.trace.length > 0);
+	if (!chosen) {
+		throw new BloodUsageError(
+			scenarioId
+				? `Scenario "${scenarioId}" not found in ${targetSpec}`
+				: `No scenario with a counterexample trace found in ${targetSpec}`,
+		);
+	}
+
+	const output = formatTraceExport(chosen, format);
+	if (outPath) {
+		writeOutFile(outPath, output);
+	} else {
+		process.stdout.write(output);
+	}
+	return 0;
+}
+
 async function main(): Promise<number> {
+	if (process.argv[2] === "export") {
+		return await runExportCommand(process.argv.slice(3));
+	}
 	if (process.argv[2] === "diff") {
 		return await runDiffCommand(process.argv.slice(3));
 	}

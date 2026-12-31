@@ -17,7 +17,7 @@
     "node": ">=22.18.0"
   },
   "scripts": {
-    "test": "node --test test/core.test.ts test/cli.test.ts test/viewer.test.ts test/self-model.test.ts test/serve.test.ts test/diff.test.ts",
+    "test": "node --test test/core.test.ts test/cli.test.ts test/viewer.test.ts test/self-model.test.ts test/serve.test.ts test/diff.test.ts test/export.test.ts",
     "test:core": "node --test test/core.test.ts",
     "test:cli": "node --test test/cli.test.ts",
     "test:viewer": "node --test test/viewer.test.ts",

@@ -50,3 +50,10 @@ export {
 	type ScenarioDiff,
 	type ScenarioDiffStatus,
 } from "./diff.ts";
+export {
+	buildTraceExportPayload,
+	formatTraceExport,
+	type TraceExportFormat,
+	type TraceExportPayload,
+	type TraceExportStep,
+} from "./export.ts";

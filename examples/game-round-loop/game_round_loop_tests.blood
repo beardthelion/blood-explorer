@@ -1,0 +1,19 @@
+namespace game_round_loop
+
+pub fn is_proved(guard: bool, label: str) -> bool {
+    let explored = verify.spec<RoundSpec, RoundState, RoundAction>(RoundSpec { guard_scoring: guard }).try_explore(.{
+        name: label.clone(),
+        max_states: Option.None,
+        max_depth: Option.None,
+        deadlock: false,
+    })
+    explored.verdict is .Proved { .. }
+}
+
+test "guarded scoring awards at most once per round" {
+    assert is_proved(true, "game_loop_guarded")
+}
+
+test "unguarded scoring double-awards on duplicate event" {
+    assert !is_proved(false, "game_loop_rescore_mutant")
+}

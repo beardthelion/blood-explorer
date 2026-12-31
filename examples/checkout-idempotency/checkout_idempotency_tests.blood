@@ -1,0 +1,19 @@
+namespace checkout_idempotency
+
+pub fn is_proved(enforce: bool, label: str) -> bool {
+    let explored = verify.spec<CheckoutSpec, CheckoutState, CheckoutAction>(CheckoutSpec { enforce_idempotency: enforce }).try_explore(.{
+        name: label.clone(),
+        max_states: Option.None,
+        max_depth: Option.None,
+        deadlock: false,
+    })
+    explored.verdict is .Proved { .. }
+}
+
+test "idempotency key prevents double charge on timeout retry" {
+    assert is_proved(true, "checkout_idempotent")
+}
+
+test "missing idempotency check double charges on retry" {
+    assert !is_proved(false, "checkout_retry_mutant")
+}

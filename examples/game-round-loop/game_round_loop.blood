@@ -1,0 +1,118 @@
+namespace game_round_loop
+
+// Stateful turn-based game round loop.
+// Phases: 0 = Lobby, 1 = Active, 2 = Scoring, 3 = Finished.
+// When guard_scoring is false, a duplicate FinishRound event can award
+// points twice in the same round.
+
+@derive(Copy, Eq, Hash)
+pub struct RoundState {
+    pub phase: u8
+    pub round_num: u8
+    pub scored_this_round: bool
+    pub total_scores: u8
+    pub double_scored: bool
+}
+
+@derive(Copy, Eq, Hash)
+pub enum RoundAction {
+    StartRound
+    SubmitTurn
+    AwardScore
+    NextRound
+    EndMatch
+}
+
+@derive(Copy, Eq)
+pub struct RoundSpec {
+    pub guard_scoring: bool
+}
+
+impl verify.Named<RoundAction> for RoundSpec {
+    fn action_name(m: RoundSpec, a: RoundAction) -> str {
+        let _ = m
+        match a {
+            .StartRound => "Match.StartRound",
+            .SubmitTurn => "Player.SubmitTurn",
+            .AwardScore => "Engine.AwardScore",
+            .NextRound => "Match.NextRound",
+            .EndMatch => "Match.EndMatch",
+        }
+    }
+}
+
+impl verify.Model<RoundState, RoundAction> for RoundSpec {
+    fn init(m: RoundSpec, mut out: Vec<RoundState>) {
+        let _ = m
+        out.push(RoundState {
+            phase: 0u8,
+            round_num: 1u8,
+            scored_this_round: false,
+            total_scores: 0u8,
+            double_scored: false,
+        })
+    }
+
+    fn actions(m: RoundSpec, s: RoundState, mut out: Vec<RoundAction>) {
+        let _ = m
+        if s.phase == 0u8 {
+            out.push(.StartRound)
+        }
+        if s.phase == 1u8 {
+            out.push(.SubmitTurn)
+        }
+        if s.phase == 2u8 {
+            out.push(.AwardScore)
+            if s.scored_this_round && s.round_num < 2u8 {
+                out.push(.NextRound)
+            }
+            if s.scored_this_round && s.round_num >= 2u8 {
+                out.push(.EndMatch)
+            }
+        }
+    }
+
+    fn step(m: RoundSpec, s: RoundState, a: RoundAction) -> Option<RoundState> {
+        let next = s.clone()
+        match a {
+            .StartRound => {
+                next.phase = 1u8
+                next.scored_this_round = false
+                Option.Some(next)
+            },
+            .SubmitTurn => {
+                next.phase = 2u8
+                Option.Some(next)
+            },
+            .AwardScore => {
+                if m.guard_scoring && s.scored_this_round {
+                    Option.Some(next)
+                } else {
+                    if s.scored_this_round {
+                        next.double_scored = true
+                    }
+                    next.scored_this_round = true
+                    next.total_scores = s.total_scores + 1u8
+                    Option.Some(next)
+                }
+            },
+            .NextRound => {
+                next.phase = 1u8
+                next.round_num = s.round_num + 1u8
+                next.scored_this_round = false
+                Option.Some(next)
+            },
+            .EndMatch => {
+                next.phase = 3u8
+                Option.Some(next)
+            },
+        }
+    }
+
+    fn check(m: RoundSpec, s: RoundState, mut broken: Vec<verify.FailureId>) {
+        let _ = m
+        if s.double_scored || s.total_scores > s.round_num {
+            broken.push(verify.FailureId.invariant("game_loop", verify.FailureKind.Custom("single-score-per-round")))
+        }
+    }
+}

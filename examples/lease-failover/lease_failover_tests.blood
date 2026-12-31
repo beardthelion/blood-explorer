@@ -1,0 +1,19 @@
+namespace lease_failover
+
+pub fn is_proved(fencing: bool, label: str) -> bool {
+    let explored = verify.spec<LeaseSpec, LeaseState, LeaseAction>(LeaseSpec { enforce_fencing: fencing }).try_explore(.{
+        name: label.clone(),
+        max_states: Option.None,
+        max_depth: Option.None,
+        deadlock: false,
+    })
+    explored.verdict is .Proved { .. }
+}
+
+test "fencing tokens block stale leader writes after failover" {
+    assert is_proved(true, "lease_fenced")
+}
+
+test "unfenced storage allows stale leader overwrite" {
+    assert !is_proved(false, "lease_split_brain_mutant")
+}

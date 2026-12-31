@@ -1,0 +1,119 @@
+namespace checkout_idempotency
+
+// Payment checkout retry model with idempotency keys.
+// When enforce_idempotency is false, a client retrying after a network timeout
+// can trigger a second payment capture for the same order.
+
+@derive(Copy, Eq, Hash)
+pub struct CheckoutState {
+    pub order_open: bool
+    pub client_in_flight: bool
+    pub client_saw_timeout: bool
+    pub idempotency_recorded: bool
+    pub charges_captured: u8
+}
+
+@derive(Copy, Eq, Hash)
+pub enum CheckoutAction {
+    SubmitPayment
+    GatewayCapture
+    ResponseLost
+    ClientRetry
+    CloseOrder
+}
+
+@derive(Copy, Eq)
+pub struct CheckoutSpec {
+    pub enforce_idempotency: bool
+}
+
+impl verify.Named<CheckoutAction> for CheckoutSpec {
+    fn action_name(m: CheckoutSpec, a: CheckoutAction) -> str {
+        let _ = m
+        match a {
+            .SubmitPayment => "Client.SubmitPayment",
+            .GatewayCapture => "Gateway.Capture",
+            .ResponseLost => "Net.ResponseLost",
+            .ClientRetry => "Client.Retry",
+            .CloseOrder => "Order.Close",
+        }
+    }
+}
+
+impl verify.Model<CheckoutState, CheckoutAction> for CheckoutSpec {
+    fn init(m: CheckoutSpec, mut out: Vec<CheckoutState>) {
+        let _ = m
+        out.push(CheckoutState {
+            order_open: true,
+            client_in_flight: false,
+            client_saw_timeout: false,
+            idempotency_recorded: false,
+            charges_captured: 0u8,
+        })
+    }
+
+    fn actions(m: CheckoutSpec, s: CheckoutState, mut out: Vec<CheckoutAction>) {
+        let _ = m
+        if s.order_open && !s.client_in_flight && !s.client_saw_timeout && s.charges_captured == 0u8 {
+            out.push(.SubmitPayment)
+        }
+        if s.client_in_flight {
+            out.push(.GatewayCapture)
+            out.push(.ResponseLost)
+        }
+        if s.order_open && s.client_saw_timeout && !s.client_in_flight {
+            out.push(.ClientRetry)
+        }
+        if s.order_open && s.charges_captured >= 1u8 && !s.client_in_flight {
+            out.push(.CloseOrder)
+        }
+    }
+
+    fn step(m: CheckoutSpec, s: CheckoutState, a: CheckoutAction) -> Option<CheckoutState> {
+        let next = s.clone()
+        match a {
+            .SubmitPayment => {
+                next.client_in_flight = true
+                Option.Some(next)
+            },
+            .GatewayCapture => {
+                next.client_in_flight = false
+                if m.enforce_idempotency && s.idempotency_recorded {
+                    next.client_saw_timeout = false
+                    Option.Some(next)
+                } else {
+                    next.idempotency_recorded = true
+                    next.charges_captured = s.charges_captured + 1u8
+                    next.client_saw_timeout = false
+                    Option.Some(next)
+                }
+            },
+            .ResponseLost => {
+                // Gateway may have captured the charge while the HTTP response timed out.
+                next.client_in_flight = false
+                next.client_saw_timeout = true
+                if !s.idempotency_recorded {
+                    next.idempotency_recorded = true
+                    next.charges_captured = s.charges_captured + 1u8
+                }
+                Option.Some(next)
+            },
+            .ClientRetry => {
+                next.client_saw_timeout = false
+                next.client_in_flight = true
+                Option.Some(next)
+            },
+            .CloseOrder => {
+                next.order_open = false
+                Option.Some(next)
+            },
+        }
+    }
+
+    fn check(m: CheckoutSpec, s: CheckoutState, mut broken: Vec<verify.FailureId>) {
+        let _ = m
+        if s.charges_captured > 1u8 {
+            broken.push(verify.FailureId.invariant("checkout", verify.FailureKind.Custom("no-double-charge")))
+        }
+    }
+}

@@ -56,10 +56,15 @@ async function openHeadlessChrome(url: string): Promise<{ client: CdpClient; kil
 		});
 	});
 
-	// Fetch page target WebSocket URL
+	// Fetch page target WebSocket URL (poll briefly while Chrome registers the tab)
 	const httpBase = wsEndpoint.replace(/^ws:/, "http:").replace(/\/devtools\/browser\/.+$/, "");
-	const targets = (await (await fetch(`${httpBase}/json/list`)).json()) as Array<{ type: string; webSocketDebuggerUrl?: string }>;
-	const pageTarget = targets.find((t) => t.type === "page" && t.webSocketDebuggerUrl);
+	let pageTarget: { type: string; webSocketDebuggerUrl?: string } | undefined;
+	for (let attempt = 0; attempt < 20; attempt++) {
+		const targets = (await (await fetch(`${httpBase}/json/list`)).json()) as Array<{ type: string; webSocketDebuggerUrl?: string }>;
+		pageTarget = targets.find((t) => t.type === "page" && t.webSocketDebuggerUrl);
+		if (pageTarget) break;
+		await new Promise((r) => setTimeout(r, 100));
+	}
 	if (!pageTarget?.webSocketDebuggerUrl) {
 		proc.kill("SIGKILL");
 		throw new Error("Could not find Chrome page target");

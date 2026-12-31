@@ -1,0 +1,126 @@
+namespace lease_failover
+
+// Distributed leader lease failover with fencing tokens.
+// When enforce_fencing is false, a paused former leader can wake up and
+// overwrite storage after a new leader acquired a higher-epoch lease.
+
+@derive(Copy, Eq, Hash)
+pub struct LeaseState {
+    pub lease_epoch: u8
+    pub node_a_holds: bool
+    pub node_a_epoch: u8
+    pub node_b_holds: bool
+    pub node_b_epoch: u8
+    pub storage_epoch: u8
+    pub stale_write: bool
+}
+
+@derive(Copy, Eq, Hash)
+pub enum LeaseAction {
+    NodeAAcquire
+    NodeAPauseAndExpire
+    NodeBAcquire
+    NodeAWrite
+    NodeBWrite
+}
+
+@derive(Copy, Eq)
+pub struct LeaseSpec {
+    pub enforce_fencing: bool
+}
+
+impl verify.Named<LeaseAction> for LeaseSpec {
+    fn action_name(m: LeaseSpec, a: LeaseAction) -> str {
+        let _ = m
+        match a {
+            .NodeAAcquire => "NodeA.AcquireLease",
+            .NodeAPauseAndExpire => "Lease.ExpireDuringPause",
+            .NodeBAcquire => "NodeB.AcquireLease",
+            .NodeAWrite => "NodeA.WriteStorage",
+            .NodeBWrite => "NodeB.WriteStorage",
+        }
+    }
+}
+
+impl verify.Model<LeaseState, LeaseAction> for LeaseSpec {
+    fn init(m: LeaseSpec, mut out: Vec<LeaseState>) {
+        let _ = m
+        out.push(LeaseState {
+            lease_epoch: 0u8,
+            node_a_holds: false,
+            node_a_epoch: 0u8,
+            node_b_holds: false,
+            node_b_epoch: 0u8,
+            storage_epoch: 0u8,
+            stale_write: false,
+        })
+    }
+
+    fn actions(m: LeaseSpec, s: LeaseState, mut out: Vec<LeaseAction>) {
+        let _ = m
+        if s.lease_epoch == 0u8 && !s.node_a_holds {
+            out.push(.NodeAAcquire)
+        }
+        if s.node_a_holds && s.lease_epoch == 1u8 && !s.node_b_holds {
+            out.push(.NodeAPauseAndExpire)
+        }
+        if !s.node_b_holds && s.lease_epoch == 1u8 && !s.node_a_holds {
+            out.push(.NodeBAcquire)
+        }
+        if s.node_a_epoch > 0u8 {
+            out.push(.NodeAWrite)
+        }
+        if s.node_b_holds {
+            out.push(.NodeBWrite)
+        }
+    }
+
+    fn step(m: LeaseSpec, s: LeaseState, a: LeaseAction) -> Option<LeaseState> {
+        let next = s.clone()
+        match a {
+            .NodeAAcquire => {
+                next.lease_epoch = 1u8
+                next.node_a_holds = true
+                next.node_a_epoch = 1u8
+                Option.Some(next)
+            },
+            .NodeAPauseAndExpire => {
+                // Lease expires server-side while Node A still believes it holds epoch 1.
+                next.node_a_holds = false
+                Option.Some(next)
+            },
+            .NodeBAcquire => {
+                next.lease_epoch = 2u8
+                next.node_b_holds = true
+                next.node_b_epoch = 2u8
+                Option.Some(next)
+            },
+            .NodeAWrite => {
+                if m.enforce_fencing && s.node_a_epoch < s.storage_epoch {
+                    // Storage rejects stale fencing token.
+                    next.node_a_epoch = 0u8
+                    Option.Some(next)
+                } else {
+                    if s.node_a_epoch < s.storage_epoch {
+                        next.stale_write = true
+                    } else {
+                        next.storage_epoch = s.node_a_epoch
+                    }
+                    next.node_a_epoch = 0u8
+                    Option.Some(next)
+                }
+            },
+            .NodeBWrite => {
+                next.storage_epoch = s.node_b_epoch
+                Option.Some(next)
+            },
+        }
+    }
+
+    fn check(m: LeaseSpec, s: LeaseState, mut broken: Vec<verify.FailureId>) {
+        let _ = m
+        if s.stale_write {
+            broken.push(verify.FailureId.invariant("lease", verify.FailureKind.Custom("no-stale-leader-write")))
+        }
+    }
+}

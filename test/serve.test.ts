@@ -294,8 +294,17 @@ test("standalone --html export stays offline and makes no network requests", asy
 		assert.deepEqual(extra, [], "offline HTML made network requests: " + JSON.stringify(requests));
 		ws.close();
 	} finally {
-		proc.kill("SIGKILL");
-		rmSync(userDataDir, { recursive: true, force: true });
-		rmSync(tmp, { recursive: true, force: true });
+		try {
+			if (proc.exitCode === null && proc.signalCode === null) {
+				const exited = new Promise<void>((resolveExit) => {
+					proc.once("exit", () => resolveExit());
+				});
+				proc.kill("SIGKILL");
+				await exited;
+			}
+			rmSync(userDataDir, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
+		} finally {
+			rmSync(tmp, { recursive: true, force: true });
+		}
 	}
 });

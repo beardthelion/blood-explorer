@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { spawn } from "node:child_process";
+import { spawn, type ChildProcess } from "node:child_process";
 import { existsSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
@@ -22,7 +22,18 @@ interface CdpClient {
 	errors: string[];
 }
 
-async function openHeadlessChrome(url: string): Promise<{ client: CdpClient; kill: () => void }> {
+async function stopChrome(proc: ChildProcess, userDataDir: string): Promise<void> {
+	if (proc.exitCode === null && proc.signalCode === null) {
+		const exited = new Promise<void>((resolveExit) => {
+			proc.once("exit", () => resolveExit());
+		});
+		proc.kill("SIGKILL");
+		await exited;
+	}
+	rmSync(userDataDir, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
+}
+
+async function openHeadlessChrome(url: string): Promise<{ client: CdpClient; kill: () => Promise<void> }> {
 	const userDataDir = mkdtempSync(join(tmpdir(), "blood-explorer-chrome-"));
 	const proc = spawn(
 		CHROME_BIN,
@@ -66,7 +77,7 @@ async function openHeadlessChrome(url: string): Promise<{ client: CdpClient; kil
 		await new Promise((r) => setTimeout(r, 100));
 	}
 	if (!pageTarget?.webSocketDebuggerUrl) {
-		proc.kill("SIGKILL");
+		await stopChrome(proc, userDataDir);
 		throw new Error("Could not find Chrome page target");
 	}
 
@@ -120,12 +131,11 @@ async function openHeadlessChrome(url: string): Promise<{ client: CdpClient; kil
 			errors,
 			close: () => ws.close(),
 		},
-		kill: () => {
+		kill: async () => {
 			try {
 				ws.close();
 			} catch {}
-			proc.kill("SIGKILL");
-			rmSync(userDataDir, { recursive: true, force: true });
+			await stopChrome(proc, userDataDir);
 		},
 	};
 }
@@ -231,8 +241,11 @@ test("standalone HTML viewer renders 3 panes, steps counterexample, toggles Trac
 
 		assert.deepEqual(client.errors, []);
 	} finally {
-		kill();
-		rmSync(tmp, { recursive: true, force: true });
+		try {
+			await kill();
+		} finally {
+			rmSync(tmp, { recursive: true, force: true });
+		}
 	}
 });
 
@@ -407,7 +420,10 @@ test("viewer supports manual stepping, safe predicate filter, action search, SVG
 
 		assert.deepEqual(client.errors, []);
 	} finally {
-		kill();
-		rmSync(tmp, { recursive: true, force: true });
+		try {
+			await kill();
+		} finally {
+			rmSync(tmp, { recursive: true, force: true });
+		}
 	}
 });

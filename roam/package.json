@@ -1,7 +1,7 @@
 {
   "name": "beardthelion-blood-explorer",
-  "version": "0.2.0",
-  "description": "Pi Roam plugin wrapper for blood-explorer: load a Blood pkg/verify model, inspect verdicts, and step through counterexamples.",
+  "version": "0.3.0",
+  "description": "Pi Roam plugin for blood-explorer: a shared design workbench where agents and people propose Blood spec edits, re-run pkg/verify, pin counterexample steps, and compare two scenarios side by side.",
   "keywords": [
     "pi-roam-plugin"
   ],
@@ -23,5 +23,10 @@
   },
   "dependencies": {
     "blood-explorer": "file:.."
+  },
+  "scripts": {
+    "format": "biome check --write .",
+    "check": "tsc -p . && pi-roam plugin check .",
+    "test": "node --disable-warning=ExperimentalWarning --import @earendil-works/pi-roam/v1/testing/register --test --test-timeout=180000 \"test/*.test.ts\""
   }
 }

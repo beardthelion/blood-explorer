@@ -3,7 +3,7 @@
 	"include": [
 		"*.ts",
 		"*.tsx",
-		"../core/*.ts",
-		"../viewer/ExplorerView.tsx"
+		"test/*.ts",
+		"test/*.tsx"
 	]
 }

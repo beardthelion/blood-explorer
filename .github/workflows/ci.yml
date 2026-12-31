@@ -45,3 +45,11 @@ jobs:
         run: |
           node roam/sync-core.ts
           git diff --exit-code
+
+      - name: Test Roam plugin
+        run: |
+          cd roam
+          npm install --ignore-scripts
+          node sync-core.ts
+          npx tsc -p .
+          node --disable-warning=ExperimentalWarning --import @earendil-works/pi-roam/v1/testing/register --test --test-timeout=180000 test/workbench.test.ts test/server.test.ts

@@ -188,7 +188,7 @@ Blood's built-in `pkg/verify` statechart renderer outputs static Mermaid diagram
 - `core/`: reusable TypeScript library (parser, driver generator, Blood runner, versioned schema v1 types). No UI or Roam dependency.
 - `cli/`: zero-dependency CLI wrapper around `core/` and `viewer/embed.ts`.
 - `viewer/`: self-contained offline `index.html`, `embed.ts` helper, and reusable React `ExplorerView.tsx`.
-- `roam/`: optional Pi Roam plugin (`beardthelion.blood-explorer`) built as a thin wrapper over `core/` and `viewer/ExplorerView.tsx`. See `roam/README.md`.
+- `roam/`: optional Pi Roam plugin (`beardthelion.blood-explorer`) over `core/` and `viewer/ExplorerView.tsx`. It adds a shared design workbench: agents and editors propose edits to `.blood` files, re-run `pkg/verify`, pin counterexample steps, and compare two scenarios side by side. See `roam/README.md`.
 - `examples/`: small self-contained Blood models (`token-gate`, `lock-counter`, and the dogfood `self-model`).
 - `SCHEMA.md`: versioned JSON schema (`schemaVersion: 1`) and manifest specification.
 

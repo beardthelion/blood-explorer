@@ -1,157 +1,100 @@
-<!doctype html>
+<!DOCTYPE html>
 <html lang="en">
 <head>
 <meta charset="utf-8" />
 <meta name="viewport" content="width=device-width, initial-scale=1" />
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src 'self' data:; font-src 'self' data:; frame-src 'self'; connect-src 'none'; object-src 'none'; base-uri 'none'; form-action 'none';" />
-<meta name="description" content="Interactive offline state-graph viewer for Blood pkg/verify models." />
-<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 18 18'%3E%3Crect x='1' y='1' width='16' height='16' fill='%23031218' stroke='%2335dcff'/%3E%3Cpath d='M5 9h8M9 5v8' stroke='%2335dcff' stroke-width='2'/%3E%3C/svg%3E" />
-<title>Blood Explorer | Live demo</title>
+<title>blood-explorer - Live Interactive State-Graph Demos</title>
 <style>
   :root {
-    color-scheme: dark;
-    --void: #05070b;
-    --bg-pane: #070b12;
-    --bg-card-active: #0a1c28;
-    --border-strong: #24384c;
-    --text: #d7e6f2;
-    --text-bright: #f4fbff;
-    --text-muted: #8aa4b8;
+    --bg: #050a10;
+    --panel: #08121c;
+    --border: #193147;
     --cyan: #35dcff;
-    --cyan-soft: #8becff;
-    --emerald: #3dffb0;
-    --crimson: #ff3d6e;
-    --mono: ui-monospace, SFMono-Regular, Menlo, Consolas, "Liberation Mono", monospace;
+    --pink: #ff3d6e;
+    --green: #00ff9d;
+    --text: #dceaf7;
+    --dim: #7f9bb4;
+    --mono: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
   }
   * { box-sizing: border-box; }
-  html, body { margin: 0; padding: 0; width: 100%; height: 100%; overflow: hidden; background: var(--void); color: var(--text); }
-  body { display: flex; flex-direction: column; height: 100vh; height: 100dvh; font-family: var(--mono); }
+  body {
+    margin: 0;
+    min-height: 100vh;
+    background:
+      linear-gradient(rgba(53,220,255,0.04) 1px, transparent 1px),
+      linear-gradient(90deg, rgba(53,220,255,0.04) 1px, transparent 1px),
+      var(--bg);
+    background-size: 32px 32px;
+    color: var(--text);
+    font-family: system-ui, -apple-system, Segoe UI, Roboto, sans-serif;
+    display: flex;
+    flex-direction: column;
+  }
   header {
-    height: 38px; flex: 0 0 38px;
-    display: flex; align-items: center; gap: 14px; padding: 0 12px;
-    background:
-      linear-gradient(90deg, rgba(53,220,255,.08), transparent 28%),
-      linear-gradient(180deg, #0a121c 0%, #070b12 100%);
-    border-bottom: 1px solid rgba(53,220,255,.3);
-    box-shadow: 0 0 16px rgba(53,220,255,.08);
-    z-index: 1; position: relative;
+    padding: 12px 18px;
+    border-bottom: 1px solid var(--border);
+    background: rgba(5,10,16,0.92);
+    display: flex;
+    flex-wrap: wrap;
+    gap: 10px;
+    align-items: center;
+    justify-content: space-between;
   }
-  .brand { display: flex; align-items: center; gap: 8px; flex-shrink: 0; }
-  .brand-mark {
-    width: 16px; height: 16px; border: 1px solid var(--cyan);
-    background:
-      linear-gradient(var(--cyan), var(--cyan)) center/8px 2px no-repeat,
-      linear-gradient(var(--cyan), var(--cyan)) center/2px 8px no-repeat,
-      #031218;
-    box-shadow: 0 0 10px rgba(53,220,255,.55);
+  .brand { font-family: var(--mono); font-weight: 700; color: var(--cyan); letter-spacing: 0.04em; }
+  .tabs { display: flex; flex-wrap: wrap; gap: 6px; }
+  .tab {
+    background: var(--panel);
+    color: var(--text);
+    border: 1px solid var(--border);
+    border-radius: 4px;
+    padding: 6px 10px;
+    font-family: var(--mono);
+    font-size: 12px;
+    cursor: pointer;
+    text-decoration: none;
   }
-  h1 { margin: 0; font-size: 12px; letter-spacing: .12em; text-transform: uppercase; color: var(--text-bright); white-space: nowrap; }
-  nav { display: flex; align-items: stretch; align-self: stretch; gap: 4px; padding: 5px 0; min-width: 0; }
-  nav a, .links a {
-    display: inline-flex; align-items: center; gap: 7px; white-space: nowrap;
-    text-decoration: none; font-size: 11px; letter-spacing: .02em;
-    border: 1px solid transparent; border-radius: 2px; padding: 0 10px; color: var(--text);
-  }
-  nav a:hover, .links a:hover { border-color: var(--cyan); color: var(--cyan-soft); background: rgba(53,220,255,.06); }
-  nav a[aria-current="page"] {
-    color: var(--text-bright); border-color: var(--cyan);
-    background: var(--bg-card-active); box-shadow: 0 0 10px rgba(53,220,255,.2), inset 0 0 8px rgba(53,220,255,.08);
-  }
-  .dot { width: 6px; height: 6px; flex: 0 0 6px; border-radius: 50%; background: var(--crimson); box-shadow: 0 0 6px currentColor; color: var(--crimson); }
-  nav a[data-demo="self-model"] .dot { background: var(--emerald); color: var(--emerald); }
-  .name { font-weight: 700; }
-  .desc { color: var(--text-muted); }
-  nav a[aria-current="page"] .desc { color: var(--cyan-soft); }
-  .links { display: flex; gap: 6px; align-items: stretch; align-self: stretch; padding: 5px 0; margin-left: auto; flex-shrink: 0; }
-  .links a { border-color: var(--border-strong); background: #081018; }
-  a:focus-visible { outline: 1px solid var(--cyan); outline-offset: -1px; }
-  main {
-    flex: 1; min-height: 0; display: flex;
-    background:
-      linear-gradient(rgba(53,220,255,.075) 1px, transparent 1px) 0 0/112px 112px,
-      linear-gradient(90deg, rgba(53,220,255,.075) 1px, transparent 1px) 0 0/112px 112px,
-      var(--void);
-  }
-  iframe { display: block; width: 100%; height: 100%; flex: 1; border: 0; background: var(--void); }
-  @media (max-width: 1240px) {
-    header { gap: 8px; padding: 0 8px; }
-    nav a { padding: 0 7px; gap: 5px; }
-    .brand h1 { font-size: 11px; letter-spacing: .06em; }
-  }
-  @media (max-width: 1100px) {
-    .desc { font-size: 10px; }
-  }
-  @media (max-width: 1099px) {
-    header { height: auto; flex-basis: auto; flex-wrap: wrap; gap: 0; padding: 0 8px; }
-    .brand { height: 30px; }
-    .links { height: 30px; padding: 3px 0; }
-    .links a { padding: 0 8px; }
-    nav { order: 3; width: 100%; display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); height: auto; padding: 0 0 5px; }
-    nav a { min-width: 0; flex-direction: column; justify-content: center; gap: 2px; padding: 4px 3px; border-color: #162433; background: #081018; }
-    .dot { display: none; }
-    .desc { font-size: 10px; white-space: normal; text-align: center; line-height: 1.2; }
-  }
-  @media (max-width: 359px) {
-    .desc { white-space: normal; text-align: center; line-height: 1.2; }
-  }
+  .tab:hover { border-color: var(--cyan); }
+  .tab.active { border-color: var(--cyan); color: var(--cyan); background: rgba(53,220,255,0.1); }
+  .meta-links { display: flex; gap: 12px; font-family: var(--mono); font-size: 12px; }
+  .meta-links a { color: var(--dim); text-decoration: none; }
+  .meta-links a:hover { color: var(--cyan); }
+  iframe { flex: 1; width: 100%; border: 0; min-height: calc(100vh - 58px); background: var(--bg); }
 </style>
 </head>
 <body>
-<header>
-  <div class="brand">
-    <span class="brand-mark" aria-hidden="true"></span>
-    <h1>Blood Explorer</h1>
-  </div>
-  <nav aria-label="Demo models">
-    <a href="./token-gate.html" data-demo="token-gate" aria-current="page" title="token-gate: race counterexample"><span class="dot" aria-hidden="true"></span><span class="name">token-gate</span> <span class="desc">(race counterexample)</span></a>
-    <a href="./lock-counter.html" data-demo="lock-counter" title="lock-counter: mutex mutant"><span class="dot" aria-hidden="true"></span><span class="name">lock-counter</span> <span class="desc">(mutex mutant)</span></a>
-    <a href="./self-model.html" data-demo="self-model" title="self-model: blood-explorer checking itself"><span class="dot" aria-hidden="true"></span><span class="name">self-model</span> <span class="desc">(blood-explorer checking itself)</span></a>
-  </nav>
-  <div class="links">
-    <a id="standalone" href="./token-gate.html" target="_blank" rel="noopener">Open standalone</a>
-    <a href="https://github.com/beardthelion/blood-explorer" rel="noopener">GitHub</a>
-  </div>
-</header>
-<main>
-  <iframe id="demo" src="./token-gate.html" title="Blood Explorer: token-gate"></iframe>
-</main>
-<script>
-(() => {
-  const links = Array.from(document.querySelectorAll("nav a[data-demo]"));
-  const valid = new Set(links.map((a) => a.dataset.demo));
-  const frame = document.getElementById("demo");
-  const standalone = document.getElementById("standalone");
-
-  function show(demo) {
-    if (!valid.has(demo)) demo = "token-gate";
-    const src = "./" + demo + ".html";
-    if (frame.getAttribute("src") !== src) frame.setAttribute("src", src);
-    frame.title = "Blood Explorer: " + demo;
-    standalone.setAttribute("href", src);
-    for (const a of links) {
-      if (a.dataset.demo === demo) a.setAttribute("aria-current", "page");
-      else a.removeAttribute("aria-current");
-    }
-    document.title = "Blood Explorer | " + demo;
-  }
-
-  function fromHash() {
-    show(location.hash.slice(1));
-  }
-
-  for (const a of links) {
-    a.addEventListener("click", (event) => {
-      if (event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
-      event.preventDefault();
-      const hash = "#" + a.dataset.demo;
-      if (location.hash !== hash) history.pushState(null, "", hash);
-      show(a.dataset.demo);
-    });
-  }
-  window.addEventListener("hashchange", fromHash);
-  window.addEventListener("popstate", fromHash);
-  fromHash();
-})();
-</script>
+  <header>
+    <div class="brand">BLOOD-EXPLORER // LIVE DEMOS</div>
+    <nav class="tabs" id="demo-tabs">
+      <button class="tab active" data-demo="token-gate">token-gate</button>
+      <button class="tab" data-demo="checkout-idempotency">checkout-idempotency</button>
+      <button class="tab" data-demo="lease-failover">lease-failover</button>
+      <button class="tab" data-demo="game-round-loop">game-round-loop</button>
+      <button class="tab" data-demo="lock-counter">lock-counter</button>
+      <button class="tab" data-demo="self-model">self-model</button>
+    </nav>
+    <div class="meta-links">
+      <a id="direct-link" href="./token-gate.html" target="_blank" rel="noopener">Open standalone</a>
+      <a href="https://github.com/beardthelion/blood-explorer" target="_blank" rel="noopener">GitHub</a>
+    </div>
+  </header>
+  <iframe id="demo-frame" src="./token-gate.html" title="blood-explorer interactive demo"></iframe>
+  <script>
+    (function () {
+      const demos = ["token-gate", "checkout-idempotency", "lease-failover", "game-round-loop", "lock-counter", "self-model"];
+      const frame = document.getElementById("demo-frame");
+      const direct = document.getElementById("direct-link");
+      const tabs = Array.from(document.querySelectorAll(".tab[data-demo]"));
+      function selectDemo(name) {
+        if (!demos.includes(name)) name = demos[0];
+        frame.src = "./" + name + ".html";
+        direct.href = "./" + name + ".html";
+        for (const t of tabs) t.classList.toggle("active", t.dataset.demo === name);
+        try { history.replaceState(null, "", "?demo=" + encodeURIComponent(name)); } catch {}
+      }
+      for (const t of tabs) t.addEventListener("click", () => selectDemo(t.dataset.demo));
+      const param = new URLSearchParams(location.search).get("demo");
+      if (param && demos.includes(param)) selectDemo(param);
+    })();
+  </script>
 </body>
 </html>

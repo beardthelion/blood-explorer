@@ -302,3 +302,107 @@ test("embedBundleInHtml escapes </script> breakout payloads and preserves $$ / $
 	assert.equal(roundTripped.packageName, tricky);
 	assert.equal(roundTripped.results.s1.nodes[0].fields.payload, tricky);
 });
+
+test("viewer supports manual stepping, safe predicate filter, action search, SVG/MD/replay export, and URL hash deep links", async () => {
+	const bundle = await runBloodBundle({ packageDir: TOKEN_GATE_DIR, bloodBin: BLOOD_BIN });
+	const html = embedBundleInHtml(bundle);
+	const tmp = mkdtempSync(join(tmpdir(), "blood-explorer-viewer-features-"));
+	const htmlFile = join(tmp, "token-gate.html");
+	writeFileSync(htmlFile, html, "utf8");
+
+	// Open directly with a URL hash deep link to a specific scenario and step
+	const { client, kill } = await openHeadlessChrome(`file://${htmlFile}#scenario=token_gate_race&step=1`);
+	try {
+		const evalJs = async (expression: string) => {
+			const r = await client.send("Runtime.evaluate", { expression, returnByValue: true });
+			if (r.exceptionDetails) throw new Error(JSON.stringify(r.exceptionDetails));
+			return r.result.value;
+		};
+
+		// 1. Deep link restored scenario=token_gate_race and step=1
+		const deep = await evalJs(`({
+			scenario: window.__BLOOD_EXPLORER__.getState().selectedScenarioId,
+			step: window.__BLOOD_EXPLORER__.getState().activeStep,
+			hash: window.location.hash,
+		})`);
+		assert.equal(deep.scenario, "token_gate_race");
+		assert.equal(deep.step, 1);
+		assert.ok(deep.hash.includes("scenario=token_gate_race"));
+		assert.ok(deep.hash.includes("step=1"));
+
+		// 2. Test safe field-predicate filter (no eval)
+		const filtered = await evalJs(`(() => {
+			const inp = document.getElementById("predicate-input");
+			inp.value = "sessions_minted > 0 && token_revoked == true";
+			inp.dispatchEvent(new Event("input", { bubbles: true }));
+			const matched = document.querySelectorAll("#graph-viewport g[data-node-id]").length;
+			const status = document.getElementById("filter-status").textContent;
+			// Invalid syntax shows error without throwing
+			inp.value = "sessions_minted ==";
+			inp.dispatchEvent(new Event("input", { bubbles: true }));
+			const errStatus = document.getElementById("filter-status").textContent;
+			document.getElementById("filter-clear-btn").click();
+			return { matched, status, errStatus };
+		})()`);
+		assert.ok(filtered.matched >= 1, "expected at least 1 state matching predicate");
+		assert.match(filtered.status, /Matched \d+ states/);
+		assert.match(filtered.errStatus, /Filter error:/);
+
+		// 3. Test action/invariant search
+		const searchRes = await evalJs(`(() => {
+			const inp = document.getElementById("search-input");
+			inp.value = "Revoke";
+			inp.dispatchEvent(new Event("input", { bubbles: true }));
+			const edges = document.querySelectorAll("#graph-viewport path[marker-end]").length;
+			const status = document.getElementById("filter-status").textContent;
+			document.getElementById("filter-clear-btn").click();
+			return { edges, status };
+		})()`);
+		assert.ok(searchRes.edges >= 1);
+		assert.match(searchRes.status, /Matched/);
+
+		// 4. Test SVG, Markdown, and Counterexample Replay exports (JSON/TS/Rust/Go)
+		const exportsRes = await evalJs(`({
+			svg: window.__BLOOD_EXPLORER__.buildSvgExport(),
+			md: window.__BLOOD_EXPLORER__.buildMarkdownExport(),
+			json: window.__BLOOD_EXPLORER__.buildReplayExport("json", false),
+			ts: window.__BLOOD_EXPLORER__.buildReplayExport("ts", false),
+			rust: window.__BLOOD_EXPLORER__.buildReplayExport("rust", false),
+			go: window.__BLOOD_EXPLORER__.buildReplayExport("go", false),
+		})`);
+		assert.ok(exportsRes.svg.startsWith("<?xml"));
+		assert.ok(exportsRes.svg.includes("<svg"));
+		assert.ok(exportsRes.md.includes("stateDiagram-v2"));
+		assert.ok(JSON.parse(exportsRes.json).steps.length >= 1);
+		assert.ok(exportsRes.ts.includes("applyAction"));
+		assert.ok(exportsRes.rust.includes("#[test]"));
+		assert.ok(exportsRes.go.includes("func TestReplay_"));
+
+		// 5. Switch to PROVED scenario and manually step through an outgoing transition
+		const manual = await evalJs(`(() => {
+			document.querySelector('[data-blood-scenario=token_gate_atomic]').click();
+			const firstOut = document.querySelector("#outgoing-list button.outgoing-btn");
+			if (!firstOut) return null;
+			const expectedTo = Number(firstOut.dataset.stepTo);
+			firstOut.click();
+			return {
+				selectedNode: window.__BLOOD_EXPLORER__.getState().selectedNodeId,
+				expectedTo,
+				pathLen: window.__BLOOD_EXPLORER__.getState().manualPath.length,
+				manualJson: window.__BLOOD_EXPLORER__.buildReplayExport("json", true),
+				hash: window.location.hash,
+			};
+		})()`);
+		assert.ok(manual, "expected outgoing transition button on initial state");
+		assert.equal(manual.selectedNode, manual.expectedTo);
+		assert.equal(manual.pathLen, 2);
+		assert.equal(JSON.parse(manual.manualJson).steps.length, 1);
+		assert.ok(manual.hash.includes("scenario=token_gate_atomic"));
+		assert.ok(manual.hash.includes("node=" + manual.expectedTo));
+
+		assert.deepEqual(client.errors, []);
+	} finally {
+		kill();
+		rmSync(tmp, { recursive: true, force: true });
+	}
+});

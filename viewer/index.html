@@ -311,6 +311,8 @@
     <div class="toolbar">
       <input id="file-input" type="file" accept=".json,application/json" style="display:none" />
       <span id="live-pill" class="live-pill" hidden><span class="live-dot" aria-hidden="true"></span><span id="live-pill-label">LIVE</span></span>
+      <button id="export-svg-btn" type="button" title="Export current graph as SVG">Export SVG</button>
+      <button id="export-md-btn" type="button" title="Export trace and graph as Markdown">Export MD</button>
       <button id="open-btn" type="button">Open JSON</button>
     </div>
   </header>
@@ -320,6 +322,16 @@
       <div class="pane-title">
         <span>Scenarios</span>
         <span id="scenario-count" style="color: var(--text-dim); font-weight: 500;"></span>
+      </div>
+      <div class="filter-bar">
+        <div class="filter-row">
+          <input id="predicate-input" class="filter-input" type="text" placeholder="Filter: field == true && n > 1" aria-label="Field predicate filter" />
+        </div>
+        <div class="filter-row">
+          <input id="search-input" class="filter-input" type="text" placeholder="Search actions / invariants..." aria-label="Search actions and invariants" />
+          <button id="filter-clear-btn" type="button" style="padding:4px 7px;font-size:11px;">Clear</button>
+        </div>
+        <div id="filter-status" class="filter-status"></div>
       </div>
       <div id="scenario-list"></div>
     </aside>
@@ -391,6 +403,12 @@
             <span id="step-pos" class="stepper-pos"></span>
           </div>
           <div id="step-list"></div>
+          <div class="export-row" id="trace-export-row">
+            <button id="export-trace-json" type="button">Export JSON</button>
+            <button id="export-trace-ts" type="button">Export TS</button>
+            <button id="export-trace-rust" type="button">Export Rust</button>
+            <button id="export-trace-go" type="button">Export Go</button>
+          </div>
         </div>
         <div class="section">
           <div class="pane-title">
@@ -398,6 +416,18 @@
             <span id="inspector-node" style="color: var(--text-dim); font-weight: 500;"></span>
           </div>
           <table class="field-table"><tbody id="field-tbody"></tbody></table>
+        </div>
+        <div class="section" id="outgoing-section">
+          <div class="pane-title">
+            <span>Step Outgoing</span>
+            <button id="manual-path-reset" type="button" style="display:none;padding:2px 6px;font-size:10px;">Reset Path</button>
+          </div>
+          <div id="manual-path-box" class="manual-path-box" style="display:none"></div>
+          <div id="outgoing-list" class="outgoing-list"></div>
+          <div class="export-row" id="manual-export-row" style="display:none">
+            <button id="export-manual-json" type="button">Path JSON</button>
+            <button id="export-manual-ts" type="button">Path TS</button>
+          </div>
         </div>
       </div>
     </aside>
@@ -434,6 +464,14 @@
   const elBadge = $("verdict-badge");
   const elStats = $("graph-stats");
   const elDiffChip = $("diff-overlay-chip");
+  const elPredInput = $("predicate-input");
+  const elSearchInput = $("search-input");
+  const elFilterClear = $("filter-clear-btn");
+  const elFilterStatus = $("filter-status");
+  const elOutgoingList = $("outgoing-list");
+  const elManualBox = $("manual-path-box");
+  const elManualReset = $("manual-path-reset");
+  const elManualExportRow = $("manual-export-row");
   const elTraceOnly = $("trace-only-btn");
   const elEmpty = $("canvas-empty");
   const elSvg = $("graph-svg");
@@ -512,11 +550,395 @@
     if (!state.diff || !state.selectedScenarioId) return null;
     return state.diff.scenarios.find((s) => s.id === state.selectedScenarioId) || null;
   }
+  // Safe recursive-descent predicate parser (no eval / no Function)
+  function tokenizePredicate(input) {
+    const tokens = [];
+    let i = 0;
+    while (i < input.length) {
+      const ch = input[i];
+      if (/\s/.test(ch)) { i++; continue; }
+      const two = input.slice(i, i + 2);
+      if (two === "&&" || two === "||" || two === "==" || two === "!=" || two === "<=" || two === ">=") {
+        tokens.push({ type: "op", val: two });
+        i += 2;
+        continue;
+      }
+      if (ch === "(" || ch === ")" || ch === "!" || ch === "<" || ch === ">") {
+        tokens.push({ type: ch === "(" || ch === ")" ? ch : "op", val: ch });
+        i++;
+        continue;
+      }
+      if (ch === '"' || ch === "'") {
+        const quote = ch;
+        let s = "";
+        i++;
+        while (i < input.length && input[i] !== quote) {
+          if (input[i] === "\\" && i + 1 < input.length) { i++; s += input[i]; }
+          else s += input[i];
+          i++;
+        }
+        if (i >= input.length) throw new Error("Unterminated string literal");
+        i++;
+        tokens.push({ type: "str", val: s });
+        continue;
+      }
+      if (/[0-9]/.test(ch) || (ch === "-" && /[0-9]/.test(input[i + 1] || ""))) {
+        let num = ch;
+        i++;
+        while (i < input.length && /[0-9]/.test(input[i])) { num += input[i]; i++; }
+        tokens.push({ type: "int", val: BigInt(num) });
+        continue;
+      }
+      if (/[a-zA-Z_]/.test(ch)) {
+        let id = ch;
+        i++;
+        while (i < input.length && /[a-zA-Z0-9_]/.test(input[i])) { id += input[i]; i++; }
+        if (id === "true" || id === "false") tokens.push({ type: "bool", val: id === "true" });
+        else tokens.push({ type: "ident", val: id });
+        continue;
+      }
+      throw new Error("Unexpected character: " + ch);
+    }
+    return tokens;
+  }
+
+  function parsePredicate(input) {
+    const trimmed = (input || "").trim();
+    if (!trimmed) return null;
+    const tokens = tokenizePredicate(trimmed);
+    let pos = 0;
+    const peek = () => tokens[pos] || null;
+    const consume = () => tokens[pos++];
+
+    function parseOr() {
+      let left = parseAnd();
+      while (peek() && peek().type === "op" && peek().val === "||") {
+        consume();
+        left = { kind: "or", left, right: parseAnd() };
+      }
+      return left;
+    }
+    function parseAnd() {
+      let left = parseUnary();
+      while (peek() && peek().type === "op" && peek().val === "&&") {
+        consume();
+        left = { kind: "and", left, right: parseUnary() };
+      }
+      return left;
+    }
+    function parseUnary() {
+      if (peek() && peek().type === "op" && peek().val === "!") {
+        consume();
+        return { kind: "not", expr: parseUnary() };
+      }
+      return parseCompare();
+    }
+    function parseCompare() {
+      const left = parseAtom();
+      const p = peek();
+      if (p && p.type === "op" && ["==", "!=", "<", "<=", ">", ">="].includes(p.val)) {
+        const op = consume().val;
+        return { kind: "cmp", op, left, right: parseAtom() };
+      }
+      return left;
+    }
+    function parseAtom() {
+      const t = peek();
+      if (!t) throw new Error("Unexpected end of expression");
+      if (t.type === "(") {
+        consume();
+        const inner = parseOr();
+        if (!peek() || peek().type !== ")") throw new Error("Expected closing ')'");
+        consume();
+        return inner;
+      }
+      if (t.type === "bool" || t.type === "int" || t.type === "str") {
+        consume();
+        return { kind: "lit", val: t.val };
+      }
+      if (t.type === "ident") {
+        consume();
+        return { kind: "field", name: t.val };
+      }
+      throw new Error("Unexpected token: " + t.val);
+    }
+
+    const ast = parseOr();
+    if (pos < tokens.length) throw new Error("Unexpected token: " + tokens[pos].val);
+    return ast;
+  }
+
+  function toComparableBigInt(v) {
+    if (typeof v === "bigint") return v;
+    if (typeof v === "number" && Number.isInteger(v)) return BigInt(v);
+    if (typeof v === "string" && /^-?\d+$/.test(v)) return BigInt(v);
+    return null;
+  }
+
+  function evalPredicateNode(ast, fields) {
+    if (!ast) return true;
+    if (ast.kind === "lit") return ast.val;
+    if (ast.kind === "field") return Object.prototype.hasOwnProperty.call(fields, ast.name) ? fields[ast.name] : undefined;
+    if (ast.kind === "not") return !evalPredicateNode(ast.expr, fields);
+    if (ast.kind === "and") return Boolean(evalPredicateNode(ast.left, fields)) && Boolean(evalPredicateNode(ast.right, fields));
+    if (ast.kind === "or") return Boolean(evalPredicateNode(ast.left, fields)) || Boolean(evalPredicateNode(ast.right, fields));
+    if (ast.kind === "cmp") {
+      const l = evalPredicateNode(ast.left, fields);
+      const r = evalPredicateNode(ast.right, fields);
+      const lb = toComparableBigInt(l);
+      const rb = toComparableBigInt(r);
+      if (lb !== null && rb !== null) {
+        if (ast.op === "==") return lb === rb;
+        if (ast.op === "!=") return lb !== rb;
+        if (ast.op === "<") return lb < rb;
+        if (ast.op === "<=") return lb <= rb;
+        if (ast.op === ">") return lb > rb;
+        if (ast.op === ">=") return lb >= rb;
+      }
+      if (ast.op === "==") return l === r;
+      if (ast.op === "!=") return l !== r;
+      if (ast.op === "<") return String(l) < String(r);
+      if (ast.op === "<=") return String(l) <= String(r);
+      if (ast.op === ">") return String(l) > String(r);
+      if (ast.op === ">=") return String(l) >= String(r);
+    }
+    return false;
+  }
+
+  function matchesPredicate(node) {
+    if (!state.predicateAst) return true;
+    return Boolean(evalPredicateNode(state.predicateAst, node.fields || {}));
+  }
+
+  // URL hash deep links (#scenario=...&node=...&step=N)
+  function parseHashState() {
+    const raw = (window.location.hash || "").replace(/^#/, "");
+    if (!raw) return null;
+    const params = new URLSearchParams(raw);
+    const scenario = params.get("scenario");
+    const nodeRaw = params.get("node");
+    const stepRaw = params.get("step");
+    const node = nodeRaw !== null && /^\d+$/.test(nodeRaw) ? Number.parseInt(nodeRaw, 10) : null;
+    const step = stepRaw !== null && /^\d+$/.test(stepRaw) ? Number.parseInt(stepRaw, 10) : null;
+    if (!scenario && node === null && step === null) return null;
+    return { scenario, node, step };
+  }
+
+  function syncHashFromState() {
+    if (state.suppressHash || !state.selectedScenarioId) return;
+    const params = new URLSearchParams();
+    params.set("scenario", state.selectedScenarioId);
+    if (state.selectedNodeId !== null && state.selectedNodeId !== undefined) {
+      params.set("node", String(state.selectedNodeId));
+    }
+    const res = getActiveResult();
+    if (res && res.trace && res.trace.length > 0) {
+      params.set("step", String(state.activeStep));
+    }
+    const nextHash = "#" + params.toString();
+    if (window.location.hash !== nextHash) {
+      try {
+        window.history.replaceState(null, "", nextHash);
+      } catch {
+        window.location.hash = nextHash;
+      }
+    }
+  }
+
+  function applyHashState() {
+    if (!state.bundle) return false;
+    const h = parseHashState();
+    if (!h) return false;
+    state.suppressHash = true;
+    try {
+      let applied = false;
+      if (h.scenario && state.bundle.results && state.bundle.results[h.scenario]) {
+        selectScenario(h.scenario);
+        applied = true;
+      }
+      const res = getActiveResult();
+      if (res) {
+        if (h.step !== null && res.trace && h.step >= 0 && h.step < res.trace.length) {
+          state.activeStep = h.step;
+          state.selectedNodeId = res.trace[h.step].nodeId;
+          applied = true;
+        }
+        if (h.node !== null && res.nodes && res.nodes.some((n) => n.id === h.node)) {
+          state.selectedNodeId = h.node;
+          applied = true;
+        }
+      }
+      if (applied) render();
+      return applied;
+    } finally {
+      state.suppressHash = false;
+    }
+  }
+
+  // Offline download & export helpers (SVG, Markdown, JSON/TS/Rust/Go replay)
+  function downloadText(filename, content, mime) {
+    const blob = new Blob([content], { type: mime || "text/plain;charset=utf-8" });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement("a");
+    a.href = url;
+    a.download = filename;
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+    setTimeout(() => URL.revokeObjectURL(url), 1000);
+  }
+
+  function buildSvgExport() {
+    const clone = elSvg.cloneNode(true);
+    clone.setAttribute("xmlns", "http://www.w3.org/2000/svg");
+    const bbox = elViewport.getBBox ? elViewport.getBBox() : { x: 0, y: 0, width: 1000, height: 600 };
+    const pad = 28;
+    const vx = Math.floor(bbox.x - pad);
+    const vy = Math.floor(bbox.y - pad);
+    const vw = Math.max(300, Math.ceil(bbox.width + pad * 2));
+    const vh = Math.max(200, Math.ceil(bbox.height + pad * 2));
+    clone.setAttribute("viewBox", vx + " " + vy + " " + vw + " " + vh);
+    clone.setAttribute("width", String(vw));
+    clone.setAttribute("height", String(vh));
+    const vp = clone.querySelector("#graph-viewport");
+    if (vp) vp.setAttribute("transform", "");
+    const bg = document.createElementNS(SVG_NS, "rect");
+    bg.setAttribute("x", String(vx));
+    bg.setAttribute("y", String(vy));
+    bg.setAttribute("width", String(vw));
+    bg.setAttribute("height", String(vh));
+    bg.setAttribute("fill", "#050a10");
+    clone.insertBefore(bg, clone.firstChild);
+    return '<?xml version="1.0" encoding="UTF-8"?>\n' + new XMLSerializer().serializeToString(clone);
+  }
+
+  function buildMarkdownExport() {
+    const res = getActiveResult();
+    if (!res) return "";
+    const out = [];
+    out.push("# " + res.packageName + " / " + res.scenarioId);
+    out.push("");
+    const BT = String.fromCharCode(96);
+    out.push("- **Verdict:** " + res.verdict + (res.failureId ? " (" + BT + res.failureId + BT + ")" : ""));
+    out.push("- **States:** " + res.stats.totalStates + " | **Edges:** " + res.stats.totalEdges + (res.stats.deadlockStates ? " | **Deadlocks:** " + res.stats.deadlockStates : ""));
+    if (res.detail) out.push("- **Detail:** " + res.detail);
+    const seq = state.manualPath.length > 0 ? state.manualPath : res.trace;
+    if (seq && seq.length > 0) {
+      out.push("");
+      out.push(state.manualPath.length > 0 ? "## Selected Path" : "## Counterexample Trace");
+      out.push("");
+      out.push("| Step | Action | Node | State |");
+      out.push("| --- | --- | --- | --- |");
+      for (const s of seq) {
+        out.push("| " + s.step + " | " + (s.action || "(init)") + " | S" + s.nodeId + " | " + BT + JSON.stringify(s.fields) + BT + " |");
+      }
+    }
+    out.push("");
+    out.push("## State Graph");
+    out.push("");
+    out.push(BT + BT + BT + "mermaid");
+    out.push("stateDiagram-v2");
+    for (const e of res.edges.slice(0, 60)) {
+      out.push("  S" + e.from + " --> S" + e.to + " : " + e.action);
+    }
+    out.push(BT + BT + BT);
+    return out.join("\n") + "\n";
+  }
+
+  function buildReplayExport(format, useManual) {
+    const res = getActiveResult();
+    if (!res) return "";
+    const seq = useManual ? state.manualPath : res.trace;
+    if (!seq || seq.length === 0) return "";
+    const payload = {
+      schemaVersion: 1,
+      packageName: res.packageName,
+      scenarioId: res.scenarioId,
+      specType: res.specType,
+      verdict: res.verdict,
+      failureId: res.failureId,
+      initialState: seq[0].fields || {},
+      steps: seq.slice(1).map((s) => ({
+        step: s.step,
+        action: s.action || "action",
+        expectedState: s.fields || {},
+        changedFields: s.changedFields || [],
+      })),
+    };
+    if (format === "json") return JSON.stringify(payload, null, 2) + "\n";
+    if (format === "ts") {
+      return [
+        "// Generated by blood-explorer from " + payload.packageName + "/" + payload.scenarioId,
+        'import assert from "node:assert/strict";',
+        'import test from "node:test";',
+        "",
+        "const INITIAL_STATE = " + JSON.stringify(payload.initialState, null, 2) + ";",
+        "const STEPS = " + JSON.stringify(payload.steps.map((s) => ({ step: s.step, action: s.action, expectedState: s.expectedState })), null, 2) + ";",
+        "",
+        "function applyAction(state, action) {",
+        '  throw new Error("TODO: implement applyAction for " + action);',
+        "}",
+        "",
+        'test("replay ' + payload.scenarioId + '", () => {',
+        "  let current = structuredClone(INITIAL_STATE);",
+        "  for (const s of STEPS) {",
+        "    current = applyAction(current, s.action);",
+        "    assert.deepEqual(current, s.expectedState);",
+        "  }",
+        "});",
+        "",
+      ].join("\n");
+    }
+    const ident = payload.scenarioId.replace(/[^a-zA-Z0-9_]/g, "_");
+    if (format === "rust") {
+      const rows = payload.steps.map((s) => "    (" + s.step + ", " + JSON.stringify(s.action) + ", " + JSON.stringify(JSON.stringify(s.expectedState)) + "),");
+      return [
+        "// Generated by blood-explorer",
+        "const INITIAL_STATE_JSON: &str = " + JSON.stringify(JSON.stringify(payload.initialState)) + ";",
+        "const STEPS: &[(usize, &str, &str)] = &[",
+        ...rows,
+        "];",
+        "fn apply_action(_state: &str, action: &str) -> String { todo!(\"{}\"" + ", action) }",
+        "#[test]",
+        "fn replay_" + ident.toLowerCase() + "() {",
+        "    let mut state = INITIAL_STATE_JSON.to_string();",
+        "    for (_step, action, expected) in STEPS {",
+        "        state = apply_action(&state, action);",
+        "        assert_eq!(state, *expected);",
+        "    }",
+        "}",
+        "",
+      ].join("\n");
+    }
+    if (format === "go") {
+      const rows = payload.steps.map((s) => "\t\t{Step: " + s.step + ", Action: " + JSON.stringify(s.action) + ", ExpectedState: " + JSON.stringify(JSON.stringify(s.expectedState)) + "},");
+      return [
+        "package replay_test",
+        'import "testing"',
+        "type traceStep struct { Step int; Action string; ExpectedState string }",
+        'func applyAction(_ string, action string) string { panic("TODO: " + action) }',
+        "func TestReplay_" + ident + "(t *testing.T) {",
+        "\tstate := " + JSON.stringify(JSON.stringify(payload.initialState)),
+        "\tsteps := []traceStep{",
+        ...rows,
+        "\t}",
+        "\tfor _, s := range steps {",
+        "\t\tstate = applyAction(state, s.Action)",
+        '\t\tif state != s.ExpectedState { t.Fatalf("step %d: got %s want %s", s.Step, state, s.ExpectedState) }',
+        "\t}",
+        "}",
+        "",
+      ].join("\n");
+    }
+    return "";
+  }
+
 
   function selectScenario(id) {
     stopPlay();
     state.selectedScenarioId = id;
     state.onlyTrace = false;
+    state.manualPath = [];
     const res0 = state.bundle && state.bundle.results[id];
     const maxDepth0 = res0 && res0.nodes ? res0.nodes.reduce((m, n) => Math.max(m, n.depth), 0) : 0;
     const estWidth = 80 + maxDepth0 * COL_GAP + NODE_W;
@@ -572,7 +994,16 @@
       return;
     }
     elCount.textContent = state.bundle.scenarios.length + " found";
+    const sq = (state.searchQuery || "").trim().toLowerCase();
     for (const sc of state.bundle.scenarios) {
+      if (sq) {
+        const scRes = state.bundle.results && state.bundle.results[sc.id];
+        const hay = [sc.id, sc.label, sc.failureId, sc.detail, ...(scRes && scRes.edges ? scRes.edges.map((e) => e.action) : [])]
+          .filter(Boolean)
+          .join(" ")
+          .toLowerCase();
+        if (!hay.includes(sq)) continue;
+      }
       const btn = document.createElement("button");
       btn.type = "button";
       btn.className = "scenario-btn" + (sc.id === state.selectedScenarioId ? " selected" : "");
@@ -631,11 +1062,35 @@
     elBadge.dataset.bloodVerdictBadge = res.verdict;
     elBadge.textContent = res.verdict + " | " + res.scenarioId;
 
-    const visibleNodes = state.onlyTrace && res.trace.length > 0
+    const sq = (state.searchQuery || "").trim().toLowerCase();
+    let visibleNodes = state.onlyTrace && res.trace.length > 0
       ? res.nodes.filter((n) => n.onTrace)
       : res.nodes;
-    const visSet = new Set(visibleNodes.map((n) => n.id));
-    const visibleEdges = res.edges.filter((e) => visSet.has(e.from) && visSet.has(e.to) && (!state.onlyTrace || e.onTrace));
+    if (state.predicateAst) {
+      visibleNodes = visibleNodes.filter((n) => matchesPredicate(n));
+    }
+    let visSet = new Set(visibleNodes.map((n) => n.id));
+    let visibleEdges = res.edges.filter((e) => visSet.has(e.from) && visSet.has(e.to) && (!state.onlyTrace || e.onTrace));
+    if (sq) {
+      const matchingEdges = visibleEdges.filter((e) => (e.action || "").toLowerCase().includes(sq));
+      if (matchingEdges.length > 0) {
+        visibleEdges = matchingEdges;
+        const inc = new Set();
+        for (const e of matchingEdges) { inc.add(e.from); inc.add(e.to); }
+        visibleNodes = visibleNodes.filter((n) => inc.has(n.id));
+        visSet = new Set(visibleNodes.map((n) => n.id));
+      }
+    }
+    if (state.predicateError) {
+      elFilterStatus.textContent = "Filter error: " + state.predicateError;
+      elFilterStatus.className = "filter-status err";
+    } else if (state.predicateAst || sq) {
+      elFilterStatus.textContent = "Matched " + visibleNodes.length + " states, " + visibleEdges.length + " edges";
+      elFilterStatus.className = "filter-status";
+    } else {
+      elFilterStatus.textContent = "";
+      elFilterStatus.className = "filter-status";
+    }
 
     elStats.style.display = "inline-block";
     const scDiff = getActiveScenarioDiff();
@@ -874,6 +1329,11 @@
     }
     elInspectorNode.textContent = node ? "S" + node.id : "";
     elFieldTbody.innerHTML = "";
+    if (state.manualPath.length > 1 && node && state.manualPath[state.manualPath.length - 1].nodeId === node.id) {
+      for (const d of state.manualPath[state.manualPath.length - 1].changedFields || []) {
+        diffMap.set(d.field, d);
+      }
+    }
     if (node) {
       for (const [k, v] of Object.entries(node.fields)) {
         const tr = document.createElement("tr");
@@ -899,6 +1359,76 @@
         elFieldTbody.appendChild(tr);
       }
     }
+    // Outgoing transitions interactive stepper
+    elOutgoingList.innerHTML = "";
+    if (node) {
+      const outgoing = res.edges.filter((e) => e.from === node.id);
+      if (outgoing.length === 0) {
+        const emptyMsg = document.createElement("div");
+        emptyMsg.style.cssText = "color: var(--text-dim); font-size: 11px; font-family: var(--mono);";
+        emptyMsg.textContent = "No outgoing transitions (deadlock/terminal state)";
+        elOutgoingList.appendChild(emptyMsg);
+      } else {
+        for (const e of outgoing) {
+          const btn = document.createElement("button");
+          btn.type = "button";
+          btn.className = "outgoing-btn";
+          btn.dataset.stepAction = e.action;
+          btn.dataset.stepTo = String(e.to);
+          const left = document.createElement("span");
+          left.textContent = e.action;
+          const right = document.createElement("span");
+          right.style.color = "var(--cyan)";
+          right.textContent = "-> S" + e.to;
+          btn.append(left, right);
+          btn.addEventListener("click", () => {
+            stopPlay();
+            const target = res.nodes.find((x) => x.id === e.to);
+            if (!target) return;
+            if (state.manualPath.length === 0) {
+              state.manualPath.push({
+                step: 0,
+                action: null,
+                nodeId: node.id,
+                label: node.label,
+                fields: node.fields,
+                changedFields: [],
+              });
+            }
+            const prev = state.manualPath[state.manualPath.length - 1];
+            const changed = [];
+            for (const [fk, fv] of Object.entries(target.fields || {})) {
+              const bv = prev.fields ? prev.fields[fk] : undefined;
+              if (JSON.stringify(bv) !== JSON.stringify(fv)) {
+                changed.push({ field: fk, before: bv, after: fv });
+              }
+            }
+            state.manualPath.push({
+              step: state.manualPath.length,
+              action: e.action,
+              nodeId: target.id,
+              label: target.label,
+              fields: target.fields,
+              changedFields: changed,
+            });
+            state.selectedNodeId = target.id;
+            render();
+          });
+          elOutgoingList.appendChild(btn);
+        }
+      }
+    }
+    if (state.manualPath.length > 0) {
+      elManualBox.style.display = "block";
+      elManualReset.style.display = "inline-block";
+      elManualExportRow.style.display = "flex";
+      elManualBox.textContent = "Path (" + (state.manualPath.length - 1) + " steps): " +
+        state.manualPath.map((s) => (s.action ? "--" + s.action + "--> " : "") + "S" + s.nodeId).join(" ");
+    } else {
+      elManualBox.style.display = "none";
+      elManualReset.style.display = "none";
+      elManualExportRow.style.display = "none";
+    }
   }
 
   function render() {
@@ -908,6 +1438,7 @@
     renderScenarios();
     renderGraph();
     renderInspector();
+    syncHashFromState();
   }
 
   function loadBundle(raw) {
@@ -918,10 +1449,12 @@
     state.selectedNodeId = null;
     state.activeStep = 0;
     state.onlyTrace = false;
-    const violated = state.bundle.scenarios.find((s) => s.verdict === "VIOLATED");
-    const first = violated || state.bundle.scenarios[0];
-    if (first) selectScenario(first.id);
-    else render();
+    if (!applyHashState()) {
+      const violated = state.bundle.scenarios.find((s) => s.verdict === "VIOLATED");
+      const first = violated || state.bundle.scenarios[0];
+      if (first) selectScenario(first.id);
+      else render();
+    }
   }
 
   function loadFile(file) {
@@ -938,6 +1471,75 @@
 
   // Controls
   $("open-btn").addEventListener("click", () => $("file-input").click());
+  elPredInput.addEventListener("input", () => {
+    state.predicateExpr = elPredInput.value;
+    try {
+      state.predicateAst = parsePredicate(state.predicateExpr);
+      state.predicateError = "";
+    } catch (err) {
+      state.predicateAst = null;
+      state.predicateError = err && err.message ? err.message : String(err);
+    }
+    renderGraph();
+  });
+
+  elSearchInput.addEventListener("input", () => {
+    state.searchQuery = elSearchInput.value;
+    renderScenarios();
+    renderGraph();
+  });
+
+  elFilterClear.addEventListener("click", () => {
+    elPredInput.value = "";
+    elSearchInput.value = "";
+    state.predicateExpr = "";
+    state.predicateAst = null;
+    state.predicateError = "";
+    state.searchQuery = "";
+    renderScenarios();
+    renderGraph();
+  });
+
+  elManualReset.addEventListener("click", () => {
+    state.manualPath = [];
+    render();
+  });
+
+  $("export-svg-btn").addEventListener("click", () => {
+    const res = getActiveResult();
+    if (!res) return;
+    downloadText(res.scenarioId + ".svg", buildSvgExport(), "image/svg+xml;charset=utf-8");
+  });
+
+  $("export-md-btn").addEventListener("click", () => {
+    const res = getActiveResult();
+    if (!res) return;
+    downloadText(res.scenarioId + ".md", buildMarkdownExport(), "text/markdown;charset=utf-8");
+  });
+
+  for (const [btnId, fmt, ext, useManual] of [
+    ["export-trace-json", "json", "json", false],
+    ["export-trace-ts", "ts", "test.ts", false],
+    ["export-trace-rust", "rust", "rs", false],
+    ["export-trace-go", "go", "go", false],
+    ["export-manual-json", "json", "json", true],
+    ["export-manual-ts", "ts", "test.ts", true],
+  ]) {
+    const b = $(btnId);
+    if (b) {
+      b.addEventListener("click", () => {
+        const res = getActiveResult();
+        if (!res) return;
+        const text = buildReplayExport(fmt, useManual);
+        if (text) downloadText(res.scenarioId + "-replay." + ext, text, "text/plain;charset=utf-8");
+      });
+    }
+  }
+
+  window.addEventListener("hashchange", () => {
+    applyHashState();
+  });
+
   $("file-input").addEventListener("change", (ev) => {
     const f = ev.target.files && ev.target.files[0];
     if (f) loadFile(f);
@@ -1140,7 +1742,7 @@
   startLiveMode();
 
   // Expose minimal hook for headless browser tests
-  window.__BLOOD_EXPLORER__ = { loadBundle, selectScenario, getState: () => state };
+  window.__BLOOD_EXPLORER__ = { loadBundle, selectScenario, getState: () => state, parsePredicate, buildSvgExport, buildMarkdownExport, buildReplayExport };
 })();
 </script>
 </body>

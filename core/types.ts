@@ -7,6 +7,7 @@ export interface StateFieldSpec {
 	rawType: string;
 	kind: "bool" | "int" | "str" | "array_int" | "array_bool" | "other";
 	arrayLen?: number;
+	isBigInt?: boolean;
 }
 
 export interface DiscoveredModel {
@@ -62,6 +63,7 @@ export interface GraphNode {
 	depth: number;
 	isInitial: boolean;
 	isViolation: boolean;
+	isDeadlock: boolean;
 	onTrace: boolean;
 	traceSteps: number[];
 }
@@ -94,6 +96,7 @@ export interface ExploreStats {
 	totalEdges: number;
 	renderedNodes: number;
 	renderedEdges: number;
+	deadlockStates: number;
 	maxDepth: number;
 	exhausted: boolean;
 	durationMs: number;
@@ -109,6 +112,7 @@ export interface ExploreRunResult {
 	actionType: string;
 	bloodVersion: string;
 	verdict: Verdict;
+	hasDeadlock: boolean;
 	detail: string;
 	failureId: string;
 	stats: ExploreStats;
@@ -122,6 +126,8 @@ export interface ScenarioSummary {
 	label: string;
 	specType: string;
 	verdict: Verdict;
+	hasDeadlock: boolean;
+	deadlockStates: number;
 	totalStates: number;
 	totalEdges: number;
 	durationMs: number;
@@ -145,6 +151,7 @@ export interface RunScenarioOptions {
 	maxStates?: number;
 	maxDepth?: number;
 	maxRenderNodes?: number;
+	checkDeadlock?: boolean;
 	bloodBin?: string;
 }
 
@@ -154,6 +161,7 @@ export interface RunBundleOptions {
 	maxStates?: number;
 	maxDepth?: number;
 	maxRenderNodes?: number;
+	checkDeadlock?: boolean;
 	bloodBin?: string;
 }
 

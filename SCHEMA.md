@@ -23,6 +23,8 @@ Top-level output of `blood-explorer <package-dir>`:
 | `label` | `string` | Human-readable scenario label. |
 | `specType` | `string` | Blood struct implementing `verify.Model<S, A>`. |
 | `verdict` | `"PROVED" \| "VIOLATED" \| "BOUNDED" \| "UNKNOWN"` | Exploration verdict. |
+| `hasDeadlock` | `boolean` | `true` when one or more reachable states have no outgoing transitions. |
+| `deadlockStates` | `number` | Total reachable states with zero outgoing transitions. |
 | `totalStates` | `number` | Total states explored by `pkg/verify`. |
 | `totalEdges` | `number` | Total transitions explored by `pkg/verify`. |
 | `durationMs` | `number` | Wall-clock run time in milliseconds. |
@@ -125,3 +127,10 @@ Place an optional `blood-explorer.json` file in the Blood package root alongside
 | `label` | `string` | No | Human-readable label shown in the viewer (defaults to `id`). |
 | `setupCode` | `string` | No | Optional Blood statements emitted before constructing `modelExpr` in the generated driver. |
 | `expectedHint` | `"PROVED" \| "VIOLATED"` | No | Optional hint indicating the expected verdict for documentation or tooling. |
+
+## Exact 64-bit / 128-bit Integer Serialization
+
+State fields typed as `u64`, `i64`, `u128`, `i128`, `usize`, or `isize` (including fixed arrays of those types) are serialized by the Blood driver as base-10 strings and normalized in `core/runner.ts` using `BigInt`:
+
+- Values within JavaScript's safe integer range (`-9007199254740991` through `9007199254740991`) are emitted as JSON numbers for backward compatibility.
+- Values outside JavaScript's safe integer range are emitted as exact base-10 JSON strings (for example, `"18446744073709551615"` or `"-9223372036854775808"`) so no precision is lost in JSON serialization, diffs, or viewer inspection.

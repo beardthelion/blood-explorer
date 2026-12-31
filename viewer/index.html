@@ -572,6 +572,12 @@
       pill.className = "pill pill-" + sc.verdict;
       pill.textContent = sc.verdict;
       head.append(idSpan, pill);
+      if (sc.hasDeadlock) {
+        const dlPill = document.createElement("span");
+        dlPill.className = "pill pill-DEADLOCK";
+        dlPill.textContent = "DEADLOCK (" + (sc.deadlockStates || 0) + ")";
+        head.append(dlPill);
+      }
 
       const sub = document.createElement("div");
       sub.className = "scenario-sub";
@@ -618,11 +624,12 @@
     const visibleEdges = res.edges.filter((e) => visSet.has(e.from) && visSet.has(e.to) && (!state.onlyTrace || e.onTrace));
 
     elStats.style.display = "inline-block";
-    const edgeSummary = visibleEdges.length > res.stats.totalEdges
-      ? visibleEdges.length + " edges (" + res.stats.totalEdges.toLocaleString() + " explored)"
-      : visibleEdges.length + "/" + res.stats.totalEdges.toLocaleString() + " edges";
+    const dlSummary = res.stats && res.stats.deadlockStates > 0
+      ? " | " + res.stats.deadlockStates.toLocaleString() + " deadlock"
+      : "";
     elStats.textContent =
-      "Showing " + visibleNodes.length + "/" + res.stats.totalStates.toLocaleString() + " states | " + edgeSummary;
+      "Showing " + visibleNodes.length + "/" + res.stats.totalStates.toLocaleString() + " states | " +
+      visibleEdges.length + "/" + res.stats.totalEdges.toLocaleString() + " edges" + dlSummary;
 
     if (res.trace.length > 0) {
       elTraceOnly.style.display = "inline-block";

@@ -76,6 +76,8 @@ test("self-model scenarios produce the expected PROVED and VIOLATED verdicts and
 				assert.ok(result.trace.length >= 2, id + " should include a counterexample trace");
 			}
 			assert.equal(result.stats.renderedNodes, result.nodes.length, id);
+			assert.equal(result.stats.renderedEdges, result.edges.length, id);
+			assert.ok(result.stats.renderedEdges <= result.stats.totalEdges, id + ": renderedEdges must not exceed totalEdges");
 			assert.ok(result.nodes.length > 0, id);
 			assert.ok(result.nodes.length <= 16, id + " state space should stay compact");
 		}

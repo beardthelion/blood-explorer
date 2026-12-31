@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import test from "node:test";
@@ -8,6 +8,7 @@ import {
 	BloodBuildError,
 	BloodUsageError,
 	parseBloodPackageSources,
+	parseStructFields,
 	runBloodBundle,
 	runBloodScenario,
 	SCHEMA_VERSION,
@@ -244,4 +245,163 @@ test("lock-counter unlocked_mutant does not exceed totalEdges and token-gate PRO
 	assert.ok(lc.stats.renderedEdges <= lc.stats.totalEdges, `expected renderedEdges (${lc.stats.renderedEdges}) <= totalEdges (${lc.stats.totalEdges})`);
 	assert.equal(tg.verdict, "PROVED");
 	assert.ok(tg.detail.includes(`max depth ${tg.stats.maxDepth}`), `expected detail "${tg.detail}" to include "max depth ${tg.stats.maxDepth}"`);
+});
+
+test("parseStructFields handles multiple fields on one line and block comments", () => {
+	const src = `
+pub struct OneLine { pub a: u64, pub b: bool, /* comment */ pub arr: [i64; 2], pub label: str }
+`;
+	const fields = parseStructFields(src, "OneLine");
+	assert.deepEqual(
+		fields.map((f) => [f.name, f.kind, Boolean(f.isBigInt), f.arrayLen ?? null]),
+		[
+			["a", "int", true, null],
+			["b", "bool", false, null],
+			["arr", "array_int", true, 2],
+			["label", "str", false, null],
+		],
+	);
+});
+
+test("parser and runner support nested .blood directories", async () => {
+	const tmp = mkdtempSync(join(tmpdir(), "blood-explorer-nested-"));
+	try {
+		mkdirSync(join(tmp, "models", "sub"), { recursive: true });
+		writeFileSync(
+			join(tmp, "package.blood"),
+			`Package {
+    name: "nested_pkg"
+    version: "0.1.0"
+    deps: [Dep { name: "verify", source: .Blood }]
+}
+`,
+		);
+		writeFileSync(
+			join(tmp, "models", "sub", "counter.blood"),
+			`namespace nested_pkg
+
+@derive(Copy, Eq, Hash)
+pub struct NestedState { pub n: u8, pub done: bool }
+
+@derive(Copy, Eq, Hash)
+pub enum NestedAct { Inc }
+
+@derive(Copy, Eq)
+pub struct NestedSpec {}
+
+impl verify.Model<NestedState, NestedAct> for NestedSpec {
+    fn init(m: NestedSpec, mut out: Vec<NestedState>) {
+        let _ = m
+        out.push(NestedState { n: 0u8, done: false })
+    }
+    fn actions(m: NestedSpec, s: NestedState, mut out: Vec<NestedAct>) {
+        let _ = m
+        if s.n < 2u8 { out.push(.Inc) }
+    }
+    fn step(m: NestedSpec, s: NestedState, a: NestedAct) -> Option<NestedState> {
+        let _ = m
+        let _ = a
+        if s.n < 2u8 {
+            Option.Some(NestedState { n: s.n + 1u8, done: s.n + 1u8 == 2u8 })
+        } else {
+            Option.None
+        }
+    }
+}
+`,
+		);
+		writeFileSync(
+			join(tmp, "blood-explorer.json"),
+			JSON.stringify({ scenarios: [{ id: "nested_ok", specType: "NestedSpec", modelExpr: "NestedSpec {}" }] }),
+		);
+
+		const parsed = parseBloodPackageSources(tmp);
+		assert.deepEqual(parsed.files, ["models/sub/counter.blood"]);
+		assert.equal(parsed.models.length, 1);
+		assert.deepEqual(parsed.models[0].fields.map((f) => f.name), ["n", "done"]);
+
+		const res = await runBloodScenario({ packageDir: tmp, scenarioId: "nested_ok", bloodBin: BLOOD_BIN });
+		assert.equal(res.verdict, "PROVED");
+		assert.equal(res.nodes.length, 3);
+		assert.equal(res.hasDeadlock, true);
+		assert.equal(res.stats.deadlockStates, 1);
+		assert.equal(res.nodes.filter((n) => n.isDeadlock).length, 1);
+
+		// With checkDeadlock: true, pkg/verify reports the terminal state as VIOLATED
+		const dlRes = await runBloodScenario({
+			packageDir: tmp,
+			scenarioId: "nested_ok",
+			checkDeadlock: true,
+			bloodBin: BLOOD_BIN,
+		});
+		assert.equal(dlRes.verdict, "VIOLATED");
+		assert.equal(dlRes.hasDeadlock, true);
+	} finally {
+		rmSync(tmp, { recursive: true, force: true });
+	}
+});
+
+test("exact u64 and i64 precision preserved end to end via BigInt string serialization", async () => {
+	const tmp = mkdtempSync(join(tmpdir(), "blood-explorer-bigint-"));
+	try {
+		writeFileSync(
+			join(tmp, "package.blood"),
+			`Package {
+    name: "bigint_pkg"
+    version: "0.1.0"
+    deps: [Dep { name: "verify", source: .Blood }]
+}
+`,
+		);
+		writeFileSync(
+			join(tmp, "big.blood"),
+			`namespace bigint_pkg
+
+@derive(Copy, Eq, Hash)
+pub struct BigState { pub big_u: u64, pub big_i: i64, pub small_u: u64 }
+
+@derive(Copy, Eq, Hash)
+pub enum BigAct { Bump }
+
+@derive(Copy, Eq)
+pub struct BigSpec {}
+
+impl verify.Model<BigState, BigAct> for BigSpec {
+    fn init(m: BigSpec, mut out: Vec<BigState>) {
+        let _ = m
+        out.push(BigState { big_u: 18446744073709551614u64, big_i: -9223372036854775807i64, small_u: 7u64 })
+    }
+    fn actions(m: BigSpec, s: BigState, mut out: Vec<BigAct>) {
+        let _ = m
+        if s.small_u == 7u64 { out.push(.Bump) }
+    }
+    fn step(m: BigSpec, s: BigState, a: BigAct) -> Option<BigState> {
+        let _ = m
+        let _ = a
+        if s.small_u == 7u64 {
+            Option.Some(BigState { big_u: s.big_u + 1u64, big_i: s.big_i - 1i64, small_u: 8u64 })
+        } else {
+            Option.None
+        }
+    }
+}
+`,
+		);
+		writeFileSync(
+			join(tmp, "blood-explorer.json"),
+			JSON.stringify({ scenarios: [{ id: "big_ok", specType: "BigSpec", modelExpr: "BigSpec {}" }] }),
+		);
+
+		const res = await runBloodScenario({ packageDir: tmp, scenarioId: "big_ok", bloodBin: BLOOD_BIN });
+		assert.equal(res.verdict, "PROVED");
+		assert.equal(res.nodes.length, 2);
+		assert.equal(res.nodes[0].fields.big_u, "18446744073709551614");
+		assert.equal(res.nodes[0].fields.big_i, "-9223372036854775807");
+		assert.equal(res.nodes[0].fields.small_u, 7);
+		assert.equal(res.nodes[1].fields.big_u, "18446744073709551615");
+		assert.equal(res.nodes[1].fields.big_i, "-9223372036854775808");
+		assert.equal(res.nodes[1].fields.small_u, 8);
+	} finally {
+		rmSync(tmp, { recursive: true, force: true });
+	}
 });

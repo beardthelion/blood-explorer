@@ -31,6 +31,7 @@ export interface LiveSessionOptions {
 	maxStates?: number;
 	maxDepth?: number;
 	maxRenderNodes?: number;
+	checkDeadlock?: boolean;
 	serve: boolean;
 	watch: boolean;
 	port: number;
@@ -177,7 +178,7 @@ class LiveSession {
 
 	private startWatch(): void {
 		const dir = resolve(this.opts.packageDir);
-		this.watcher = watch(dir, { persistent: true }, (_event, filename) => {
+		this.watcher = watch(dir, { persistent: true, recursive: true }, (_event, filename) => {
 			const name = filename == null ? null : String(filename);
 			if (!isWatchedName(name)) return;
 			this.scheduleRebuild();
@@ -227,6 +228,7 @@ class LiveSession {
 				maxStates: this.opts.maxStates,
 				maxDepth: this.opts.maxDepth,
 				maxRenderNodes: this.opts.maxRenderNodes,
+				checkDeadlock: this.opts.checkDeadlock,
 				bloodBin: this.opts.bloodBin,
 			});
 			if (this.closed) return;

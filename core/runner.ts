@@ -17,6 +17,7 @@ import {
 	type RunBundleOptions,
 	type RunScenarioOptions,
 	type ScenarioSummary,
+	type StateFieldSpec,
 	type TraceStepEntry,
 	type Verdict,
 } from "./types.ts";
@@ -70,10 +71,49 @@ function formatShortVal(v: unknown): string {
 	return String(v);
 }
 
+const MAX_SAFE_BI = BigInt(Number.MAX_SAFE_INTEGER);
+const MIN_SAFE_BI = BigInt(Number.MIN_SAFE_INTEGER);
+const INT_STR_RE = /^-?\d+$/;
+
+function normalizeBigIntScalar(val: unknown): number | string | unknown {
+	if (typeof val === "bigint") {
+		if (val >= MIN_SAFE_BI && val <= MAX_SAFE_BI) return Number(val);
+		return val.toString();
+	}
+	if (typeof val === "string" && INT_STR_RE.test(val)) {
+		const bi = BigInt(val);
+		if (bi >= MIN_SAFE_BI && bi <= MAX_SAFE_BI) return Number(bi);
+		return bi.toString();
+	}
+	return val;
+}
+
+function normalizeFields(
+	rawFields: Record<string, unknown>,
+	fieldSpecs: StateFieldSpec[],
+): Record<string, unknown> {
+	const specByName = new Map(fieldSpecs.map((f) => [f.name, f]));
+	const out: Record<string, unknown> = {};
+	for (const [k, v] of Object.entries(rawFields)) {
+		const spec = specByName.get(k);
+		if (spec?.isBigInt) {
+			if (spec.kind === "array_int" && Array.isArray(v)) {
+				out[k] = v.map((el) => normalizeBigIntScalar(el));
+			} else {
+				out[k] = normalizeBigIntScalar(v);
+			}
+		} else {
+			out[k] = v;
+		}
+	}
+	return out;
+}
+
 function isNonDefaultValue(v: unknown): boolean {
 	if (typeof v === "boolean") return v === true;
 	if (typeof v === "number") return v !== 0;
-	if (typeof v === "string") return v.length > 0;
+	if (typeof v === "bigint") return v !== 0n;
+	if (typeof v === "string") return v.length > 0 && v !== "0";
 	if (Array.isArray(v)) return v.some((x) => isNonDefaultValue(x));
 	return v !== null && v !== undefined;
 }
@@ -184,6 +224,7 @@ export async function runBloodScenario(opts: RunScenarioOptions): Promise<Explor
 			maxStates: opts.maxStates,
 			maxDepth: opts.maxDepth,
 			maxRenderNodes,
+			checkDeadlock: opts.checkDeadlock,
 		});
 		writeFileSync(join(stageDir, "__blood_explorer_driver.blood"), driverCode, "utf8");
 
@@ -264,8 +305,9 @@ export async function runBloodScenario(opts: RunScenarioOptions): Promise<Explor
 		failureId: string;
 		totalStates: number;
 		totalEdges: number;
+		deadlockStates?: number;
 		exhausted: boolean;
-		nodes: Array<{ id: number; isInitial: boolean; fields: Record<string, unknown> }>;
+		nodes: Array<{ id: number; isInitial: boolean; isDeadlock?: boolean; fields: Record<string, unknown> }>;
 		edges: Array<{ from: number; to: number; action: string }>;
 		trace: Array<{ step: number; action: string | null; nodeId: number }>;
 	};
@@ -307,8 +349,12 @@ export async function runBloodScenario(opts: RunScenarioOptions): Promise<Explor
 			? parsed.trace[parsed.trace.length - 1].nodeId
 			: -1;
 
-	const initFields = parsed.nodes.find((n) => n.isInitial)?.fields ?? null;
-	const nodes: GraphNode[] = parsed.nodes.map((n) => {
+	const normalizedRawNodes = parsed.nodes.map((n) => ({
+		...n,
+		fields: normalizeFields(n.fields, model.fields),
+	}));
+	const initFields = normalizedRawNodes.find((n) => n.isInitial)?.fields ?? null;
+	const nodes: GraphNode[] = normalizedRawNodes.map((n) => {
 		const tSteps = traceNodeSteps.get(n.id) ?? [];
 		const isViolation = n.id === violationNodeId;
 		return {
@@ -318,6 +364,7 @@ export async function runBloodScenario(opts: RunScenarioOptions): Promise<Explor
 			depth: depths.get(n.id) ?? 0,
 			isInitial: n.isInitial,
 			isViolation,
+			isDeadlock: Boolean(n.isDeadlock),
 			onTrace: tSteps.length > 0,
 			traceSteps: tSteps,
 		};
@@ -367,6 +414,7 @@ export async function runBloodScenario(opts: RunScenarioOptions): Promise<Explor
 		detail = `${parsed.verdict} (${parsed.totalStates} states, ${parsed.totalEdges} edges, max depth ${maxDepth})`;
 	}
 
+	const deadlockStates = parsed.deadlockStates ?? nodes.filter((n) => n.isDeadlock).length;
 	return {
 		schemaVersion: SCHEMA_VERSION,
 		packageName: scan.packageName,
@@ -377,6 +425,7 @@ export async function runBloodScenario(opts: RunScenarioOptions): Promise<Explor
 		actionType: scenario.actionType,
 		bloodVersion: scan.bloodVersion,
 		verdict: parsed.verdict,
+		hasDeadlock: deadlockStates > 0,
 		detail,
 		failureId: parsed.failureId,
 		stats: {
@@ -384,6 +433,7 @@ export async function runBloodScenario(opts: RunScenarioOptions): Promise<Explor
 			totalEdges: parsed.totalEdges,
 			renderedNodes: nodes.length,
 			renderedEdges: edges.length,
+			deadlockStates,
 			maxDepth,
 			exhausted: parsed.exhausted,
 			durationMs: Date.now() - t0,
@@ -425,6 +475,7 @@ export async function runBloodBundle(opts: RunBundleOptions): Promise<ExploreBun
 			maxStates: opts.maxStates,
 			maxDepth: opts.maxDepth,
 			maxRenderNodes: opts.maxRenderNodes,
+			checkDeadlock: opts.checkDeadlock,
 			bloodBin,
 		});
 		results[res.scenarioId] = res;
@@ -433,6 +484,8 @@ export async function runBloodBundle(opts: RunBundleOptions): Promise<ExploreBun
 			label: res.scenarioLabel,
 			specType: res.specType,
 			verdict: res.verdict,
+			hasDeadlock: res.hasDeadlock,
+			deadlockStates: res.stats.deadlockStates,
 			totalStates: res.stats.totalStates,
 			totalEdges: res.stats.totalEdges,
 			durationMs: res.stats.durationMs,

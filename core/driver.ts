@@ -1,7 +1,7 @@
 import { createHash } from "node:crypto";
 import { copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { basename, join } from "node:path";
+import { basename, dirname, join } from "node:path";
 import { extractBraceBlock } from "./parser.ts";
 import type { DiscoveredScenario, StateFieldSpec } from "./types.ts";
 
@@ -19,6 +19,8 @@ function buildFieldSerializerBlood(stateType: string, fields: StateFieldSpec[]):
 		if (f.kind === "bool") {
 			lines.push('    out.push("' + keyPrefix + '")');
 			lines.push("    if s." + f.name + ' { out.push("true") } else { out.push("false") }');
+		} else if (f.kind === "int" && f.isBigInt) {
+			lines.push('    out.push("' + keyPrefix + '\\"' + D + "{s." + f.name + '}\\"")');
 		} else if (f.kind === "int") {
 			lines.push('    out.push("' + keyPrefix + D + "{s." + f.name + '}")');
 		} else if (f.kind === "str") {
@@ -29,7 +31,11 @@ function buildFieldSerializerBlood(stateType: string, fields: StateFieldSpec[]):
 			lines.push('    out.push("' + keyPrefix + '[")');
 			for (let i = 0; i < f.arrayLen; i++) {
 				const asep = i === 0 ? "" : ",";
-				lines.push('    out.push("' + asep + D + "{s." + f.name + "[" + i + ']}")');
+				if (f.isBigInt) {
+					lines.push('    out.push("' + asep + '\\"' + D + "{s." + f.name + "[" + i + ']}\\"")');
+				} else {
+					lines.push('    out.push("' + asep + D + "{s." + f.name + "[" + i + ']}")');
+				}
 			}
 			lines.push('    out.push("]")');
 		} else if (f.kind === "array_bool" && f.arrayLen !== undefined) {
@@ -65,7 +71,7 @@ export function buildDriverBlood(
 	packageName: string,
 	scenario: DiscoveredScenario,
 	fields: StateFieldSpec[],
-	opts: { maxStates?: number; maxDepth?: number; maxRenderNodes: number },
+	opts: { maxStates?: number; maxDepth?: number; maxRenderNodes: number; checkDeadlock?: boolean },
 ): string {
 	const D = "$";
 	const maxStatesExpr =
@@ -150,6 +156,18 @@ export function buildDriverBlood(
 		"    " + actNameCall,
 		"}",
 		"",
+		"priv fn __exp_is_deadlock(m: " + M + ", st: " + S + ") -> bool {",
+		"    let acts: Vec<" + A + "> = []",
+		"    verify.Model.actions<" + M + ">(m, st.clone(), mut acts)",
+		"    for ai in 0u64..acts.len() {",
+		"        match verify.Model.step<" + M + ">(m, st.clone(), acts[ai]) {",
+		"            .Some(_) => return false,",
+		"            .None => {},",
+		"        }",
+		"    }",
+		"    true",
+		"}",
+		"",
 		"pub fn main() needs { std.sys.Stdio } {",
 		"    " + scenario.setupCode,
 		"    let m: " + M + " = " + scenario.modelExpr,
@@ -158,7 +176,7 @@ export function buildDriverBlood(
 		'        name: "' + scenario.id + '",',
 		"        max_states: " + maxStatesExpr + ",",
 		"        max_depth: " + maxDepthExpr + ",",
-		"        deadlock: false,",
+		"        deadlock: " + (opts.checkDeadlock ? "true" : "false") + ",",
 		"    })",
 		"",
 		'    let verdict_str = "UNKNOWN"',
@@ -278,6 +296,20 @@ export function buildDriverBlood(
 		"        }",
 		"    }",
 		"",
+		"    let deadlock_count: u64 = 0u64",
+		"    let di: u64 = 0u64",
+		"    while di < total_states {",
+		"        match explored.space.get_cloned(di) {",
+		"            .Some(st) => {",
+		"                if __exp_is_deadlock(m, st) {",
+		"                    deadlock_count = deadlock_count + 1u64",
+		"                }",
+		"            },",
+		"            .None => break,",
+		"        }",
+		"        di = di + 1u64",
+		"    }",
+		"",
 		'    __exp_println("' + JSON_START_MARKER + '")',
 		'    let exh_str = if exhausted { "true" } else { "false" }',
 		'    __exp_println("{\\"verdict\\":\\"' +
@@ -290,7 +322,9 @@ export function buildDriverBlood(
 			D +
 			'{total_states},\\"totalEdges\\":' +
 			D +
-			'{total_edges},\\"exhausted\\":' +
+			'{total_edges},\\"deadlockStates\\":' +
+			D +
+			'{deadlock_count},\\"exhausted\\":' +
 			D +
 			'{exh_str},")',
 		"",
@@ -298,6 +332,7 @@ export function buildDriverBlood(
 		"    for u in 0u64..render_states.len() {",
 		'        let comma = if u == 0u64 { "" } else { "," }',
 		'        let is_init = if u < unique_init_count { "true" } else { "false" }',
+		'        let is_dl = if __exp_is_deadlock(m, render_states[u].clone()) { "true" } else { "false" }',
 		"        let fields_json = __exp_fmt_state(render_states[u])",
 		'        __exp_println("' +
 			D +
@@ -305,7 +340,9 @@ export function buildDriverBlood(
 			D +
 			'{u},\\"isInitial\\":' +
 			D +
-			'{is_init},\\"fields\\":' +
+			'{is_init},\\"isDeadlock\\":' +
+			D +
+			'{is_dl},\\"fields\\":' +
 			D +
 			'{fields_json}}")',
 		"    }",
@@ -313,19 +350,21 @@ export function buildDriverBlood(
 		"",
 		'    __exp_println("\\"edges\\":[")',
 		"    let first_edge = true",
-		"    for u in 0u64..render_states.len() {",
-		"        if !(has_viol_node && u == viol_node_id) {",
-		"            let acts: Vec<" + A + "> = []",
-		"            verify.Model.actions<" + M + ">(m, render_states[u], mut acts)",
-		"            for ai in 0u64..acts.len() {",
-		"                let a = acts[ai]",
-		"                match verify.Model.step<" + M + ">(m, render_states[u], a) {",
-		"                    .Some(nxt) => {",
-		"                        match state_to_idx.get_cloned(nxt) {",
-		"                            .Some(v) => {",
+		"    let emitted_edges: u64 = 0u64",
+		"    let seen_edges: std.Map<str, bool> = std.Map.with_capacity<str, bool>(64u64)",
+		"    if trace_states.len() > 1u64 {",
+		"        for ti in 1u64..trace_states.len() {",
+		"            match state_to_idx.get_cloned(trace_states[ti - 1u64].clone()) {",
+		"                .Some(u) => {",
+		"                    match state_to_idx.get_cloned(trace_states[ti].clone()) {",
+		"                        .Some(v) => {",
+		"                            let aname = __exp_json_esc(trace_actions[ti - 1u64])",
+		'                            let ekey = "' + D + '{u}->' + D + '{v}::' + D + '{aname}"',
+		"                            if seen_edges.get_cloned(ekey.clone()) is .None {",
+		"                                seen_edges.insert(ekey, true)",
 		'                                let comma = if first_edge { "" } else { "," }',
 		"                                first_edge = false",
-		"                                let aname = __exp_json_esc(__exp_act_name(m, a))",
+		"                                emitted_edges = emitted_edges + 1u64",
 		'                                __exp_println("' +
 			D +
 			'{comma}{\\"from\\":' +
@@ -335,11 +374,49 @@ export function buildDriverBlood(
 			'{v},\\"action\\":\\"' +
 			D +
 			'{aname}\\"}")',
-		"                            },",
-		"                            .None => {},",
-		"                        }",
-		"                    },",
-		"                    .None => {},",
+		"                            }",
+		"                        },",
+		"                        .None => {},",
+		"                    }",
+		"                },",
+		"                .None => {},",
+		"            }",
+		"        }",
+		"    }",
+		"    for u in 0u64..render_states.len() {",
+		"        if !(has_viol_node && u == viol_node_id) {",
+		"            let acts: Vec<" + A + "> = []",
+		"            verify.Model.actions<" + M + ">(m, render_states[u], mut acts)",
+		"            for ai in 0u64..acts.len() {",
+		"                if exhausted || emitted_edges < total_edges {",
+		"                    let a = acts[ai]",
+		"                    match verify.Model.step<" + M + ">(m, render_states[u], a) {",
+		"                        .Some(nxt) => {",
+		"                            match state_to_idx.get_cloned(nxt) {",
+		"                                .Some(v) => {",
+		"                                    let aname = __exp_json_esc(__exp_act_name(m, a))",
+		'                                    let ekey = "' + D + '{u}->' + D + '{v}::' + D + '{aname}"',
+		"                                    if seen_edges.get_cloned(ekey.clone()) is .None {",
+		"                                        seen_edges.insert(ekey, true)",
+		'                                        let comma = if first_edge { "" } else { "," }',
+		"                                        first_edge = false",
+		"                                        emitted_edges = emitted_edges + 1u64",
+		'                                        __exp_println("' +
+			D +
+			'{comma}{\\"from\\":' +
+			D +
+			'{u},\\"to\\":' +
+			D +
+			'{v},\\"action\\":\\"' +
+			D +
+			'{aname}\\"}")',
+		"                                    }",
+		"                                },",
+		"                                .None => {},",
+		"                            }",
+		"                        },",
+		"                        .None => {},",
+		"                    }",
 		"                }",
 		"            }",
 		"        }",
@@ -462,11 +539,14 @@ export function stagePackage(packageDir: string, packageName: string, files: str
 		for (const f of files) {
 			let ftext = readFileSync(join(packageDir, f), "utf8");
 			ftext = ftext.replace(/\b(pub\s+)?fn\s+main\s*\(/g, "$1fn __blood_explorer_orig_main(");
+			const destRel = f.endsWith("_tests.blood") ? f.replace(/_tests\.blood$/, "_test_helpers.blood") : f;
+			const destPath = join(stageDir, destRel);
+			mkdirSync(dirname(destPath), { recursive: true });
 			if (f.endsWith("_tests.blood")) {
 				const stripped = stripTestBlocks(ftext);
-				writeFileSync(join(stageDir, f.replace(/_tests\.blood$/, "_test_helpers.blood")), stripped, "utf8");
+				writeFileSync(destPath, stripped, "utf8");
 			} else {
-				writeFileSync(join(stageDir, f), ftext, "utf8");
+				writeFileSync(destPath, ftext, "utf8");
 			}
 		}
 

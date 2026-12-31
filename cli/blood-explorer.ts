@@ -22,6 +22,7 @@ interface CliArgs {
 	maxStates?: number;
 	maxDepth?: number;
 	maxRenderNodes?: number;
+	checkDeadlock: boolean;
 	listOnly: boolean;
 	help: boolean;
 	serve: boolean;
@@ -54,6 +55,7 @@ Options:
   --max-states N    Cap explored states per scenario.
   --max-depth N     Cap BFS exploration depth per scenario.
   --max-nodes N     Cap rendered graph nodes per scenario (default: 64, range 10..250).
+  --deadlock        Treat reachable states with no outgoing transitions as violations.
   -h, --help        Show this help message.
 
 Exit codes:
@@ -81,6 +83,7 @@ function parseArgs(argv: string[]): CliArgs {
 		outPath: null,
 		htmlPath: null,
 		bloodBin: DEFAULT_BLOOD_BIN,
+		checkDeadlock: false,
 		listOnly: false,
 		help: false,
 		serve: false,
@@ -134,6 +137,8 @@ function parseArgs(argv: string[]): CliArgs {
 			args.maxDepth = parseIntArg("--max-depth", argv[++i]);
 		} else if (tok === "--max-nodes") {
 			args.maxRenderNodes = parseIntArg("--max-nodes", argv[++i]);
+		} else if (tok === "--deadlock") {
+			args.checkDeadlock = true;
 		} else if (tok.startsWith("-")) {
 			throw new BloodUsageError(`Unknown option: ${tok}`);
 		} else if (!args.packageDir) {
@@ -211,6 +216,7 @@ async function main(): Promise<number> {
 			maxStates: args.maxStates,
 			maxDepth: args.maxDepth,
 			maxRenderNodes: args.maxRenderNodes,
+			checkDeadlock: args.checkDeadlock,
 			serve,
 			watch: args.watch,
 			port: args.port,
@@ -225,6 +231,7 @@ async function main(): Promise<number> {
 		maxStates: args.maxStates,
 		maxDepth: args.maxDepth,
 		maxRenderNodes: args.maxRenderNodes,
+		checkDeadlock: args.checkDeadlock,
 		bloodBin: args.bloodBin,
 	});
 

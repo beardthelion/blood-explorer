@@ -88,19 +88,44 @@ export function splitTopLevelArgs(argStr: string): string[] {
 	return args;
 }
 
-export function classifyFieldType(rawType: string): Pick<StateFieldSpec, "kind" | "arrayLen"> {
+const BIG_INT_TYPE_RE = /^(u64|u128|i64|i128|usize|isize)$/;
+const ANY_INT_TYPE_RE = /^(u8|u16|u32|u64|u128|i8|i16|i32|i64|i128|usize|isize)$/;
+
+export function classifyFieldType(rawType: string): Pick<StateFieldSpec, "kind" | "arrayLen" | "isBigInt"> {
 	const t = rawType.trim();
 	if (t === "bool") return { kind: "bool" };
-	if (/^(u8|u16|u32|u64|u128|i8|i16|i32|i64|i128|usize|isize)$/.test(t)) return { kind: "int" };
+	if (ANY_INT_TYPE_RE.test(t)) return { kind: "int", isBigInt: BIG_INT_TYPE_RE.test(t) };
 	if (t === "str") return { kind: "str" };
 	const arrMatch = t.match(/^\[\s*([a-zA-Z0-9_]+)\s*;\s*(\d+)\s*\]$/);
 	if (arrMatch) {
 		const elem = arrMatch[1];
 		const len = Number.parseInt(arrMatch[2], 10);
 		if (elem === "bool") return { kind: "array_bool", arrayLen: len };
-		if (/^(u8|u16|u32|u64|i8|i16|i32|i64|usize|isize)$/.test(elem)) return { kind: "array_int", arrayLen: len };
+		if (ANY_INT_TYPE_RE.test(elem)) {
+			return { kind: "array_int", arrayLen: len, isBigInt: BIG_INT_TYPE_RE.test(elem) };
+		}
 	}
 	return { kind: "other" };
+}
+
+function stripBlockComments(src: string): string {
+	let out = "";
+	let inStr = false;
+	for (let i = 0; i < src.length; i++) {
+		const ch = src[i];
+		if (ch === '"' && src[i - 1] !== "\\") inStr = !inStr;
+		if (!inStr && ch === "/" && src[i + 1] === "*") {
+			i += 2;
+			while (i < src.length && !(src[i] === "*" && src[i + 1] === "/")) {
+				if (src[i] === "\n") out += "\n";
+				i++;
+			}
+			i++;
+			continue;
+		}
+		out += ch;
+	}
+	return out;
 }
 
 export function parseStructFields(allSource: string, structName: string): StateFieldSpec[] {
@@ -109,15 +134,20 @@ export function parseStructFields(allSource: string, structName: string): StateF
 	if (!m) return [];
 	const openIdx = m.index + m[0].length - 1;
 	const { body } = extractBraceBlock(allSource, openIdx);
+	const cleaned = stripBlockComments(body);
 	const fields: StateFieldSpec[] = [];
-	for (const rawLine of body.split("\n")) {
-		const line = stripLineComment(rawLine).trim().replace(/,$/, "");
+	for (const rawLine of cleaned.split("\n")) {
+		const line = stripLineComment(rawLine).trim();
 		if (!line) continue;
-		const fm = line.match(/^(?:pub\s+)?([a-zA-Z_][a-zA-Z0-9_]*)\s*:\s*(.+)$/);
-		if (!fm) continue;
-		const name = fm[1];
-		const rawType = fm[2].replace(/\s*=.*$/, "").trim();
-		fields.push({ name, rawType, ...classifyFieldType(rawType) });
+		for (const part of splitTopLevelArgs(line)) {
+			const item = part.trim().replace(/,$/, "").trim();
+			if (!item) continue;
+			const fm = item.match(/^(?:pub\s+)?([a-zA-Z_][a-zA-Z0-9_]*)\s*:\s*(.+)$/);
+			if (!fm) continue;
+			const name = fm[1];
+			const rawType = fm[2].replace(/\s*=.*$/, "").trim();
+			fields.push({ name, rawType, ...classifyFieldType(rawType) });
+		}
 	}
 	return fields;
 }
@@ -145,9 +175,29 @@ export function parseBloodPackageSources(dirInput: string): {
 	}
 	const packageName = nameMatch[1];
 
-	const files = readdirSync(packageDir)
-		.filter((f) => f.endsWith(".blood") && !f.startsWith(".") && f !== "package.blood" && !f.startsWith("__blood_explorer_"))
-		.sort();
+	const SKIP_DIRS = new Set(["node_modules", "target", "build", "dist", "out"]);
+	const collectBloodFiles = (rootDir: string, relDir = ""): string[] => {
+		const dir = relDir ? join(rootDir, relDir) : rootDir;
+		const entries = readdirSync(dir, { withFileTypes: true });
+		const found: string[] = [];
+		for (const entry of entries) {
+			if (entry.name.startsWith(".")) continue;
+			const relPath = relDir ? `${relDir}/${entry.name}` : entry.name;
+			if (entry.isDirectory()) {
+				if (SKIP_DIRS.has(entry.name)) continue;
+				found.push(...collectBloodFiles(rootDir, relPath));
+			} else if (
+				entry.isFile() &&
+				entry.name.endsWith(".blood") &&
+				relPath !== "package.blood" &&
+				!entry.name.startsWith("__blood_explorer_")
+			) {
+				found.push(relPath);
+			}
+		}
+		return found;
+	};
+	const files = collectBloodFiles(packageDir).sort();
 	const contents = files.map((f) => ({ file: f, text: readFileSync(join(packageDir, f), "utf8") }));
 	const allSource = contents.map((c) => c.text).join("\n\n");
 

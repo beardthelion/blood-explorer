@@ -5,6 +5,10 @@ import {
 	BloodBuildError,
 	BloodUsageError,
 	DEFAULT_BLOOD_BIN,
+	diffBundles,
+	formatDiffMarkdown,
+	formatDiffTerminal,
+	resolveDiffTarget,
 	runBloodBundle,
 	scanBloodPackage,
 } from "../core/index.ts";
@@ -31,7 +35,33 @@ interface CliArgs {
 	portSet: boolean;
 }
 
+const DIFF_HELP_TEXT = `Usage: blood-explorer diff <before> <after> [options]
+
+Compare two Blood exploration bundles (.json), package directories, or git refs
+(including <ref>:<subdir>). Reports verdict regressions, new/fixed violations,
+and added or removed states and transitions.
+
+Options:
+  --format FMT      Output format: terminal (default), markdown, or json.
+  --markdown        Shorthand for --format markdown.
+  --dir SUBDIR      Package subdirectory when comparing git refs or repo roots.
+  --out FILE        Write the diff output to FILE instead of stdout.
+  --html FILE       Write a standalone offline HTML viewer with a diff overlay.
+  --blood PATH      Path to the blood binary (default: BLOOD_BIN env or "blood").
+  --max-states N    Cap explored states per scenario.
+  --max-depth N     Cap BFS exploration depth per scenario.
+  --max-nodes N     Cap rendered graph nodes per scenario.
+  --deadlock        Treat reachable states with no outgoing transitions as violations.
+  -h, --help        Show this help message.
+
+Exit codes:
+  0  No regressions detected.
+  1  One or more verdict regressions or new violations detected.
+  2  Usage, discovery, or Blood build error.
+`;
+
 const HELP_TEXT = `Usage: blood-explorer <package-dir> [options]
+       blood-explorer diff <before> <after> [options]
 
 Explore Blood pkg/verify models, emit versioned JSON, and optionally generate a
 self-contained offline HTML viewer.
@@ -158,7 +188,104 @@ function writeOutFile(filePath: string, contents: string): string {
 	return full;
 }
 
+async function runDiffCommand(argv: string[]): Promise<number> {
+	let beforeSpec: string | null = null;
+	let afterSpec: string | null = null;
+	let format: "terminal" | "markdown" | "json" = "terminal";
+	let subdir: string | undefined;
+	let outPath: string | null = null;
+	let htmlPath: string | null = null;
+	let bloodBin = DEFAULT_BLOOD_BIN;
+	let maxStates: number | undefined;
+	let maxDepth: number | undefined;
+	let maxRenderNodes: number | undefined;
+	let checkDeadlock = false;
+
+	for (let i = 0; i < argv.length; i++) {
+		const tok = argv[i];
+		if (tok === "-h" || tok === "--help") {
+			process.stdout.write(DIFF_HELP_TEXT);
+			return 0;
+		} else if (tok === "--markdown") {
+			format = "markdown";
+		} else if (tok === "--format") {
+			const v = argv[++i];
+			if (v !== "terminal" && v !== "markdown" && v !== "json") {
+				throw new BloodUsageError(`--format must be terminal, markdown, or json, got: ${v ?? "(missing)"}`);
+			}
+			format = v;
+		} else if (tok === "--dir") {
+			const v = argv[++i];
+			if (!v) throw new BloodUsageError("--dir requires a subdirectory path");
+			subdir = v;
+		} else if (tok === "--out" || tok === "-o") {
+			const v = argv[++i];
+			if (!v) throw new BloodUsageError("--out requires a file path");
+			outPath = v;
+		} else if (tok === "--html") {
+			const v = argv[++i];
+			if (!v) throw new BloodUsageError("--html requires a file path");
+			htmlPath = v;
+		} else if (tok === "--blood") {
+			const v = argv[++i];
+			if (!v) throw new BloodUsageError("--blood requires a binary path");
+			bloodBin = v.includes("/") || v.includes("\\") || v.startsWith(".") ? resolve(v) : v;
+		} else if (tok === "--max-states") {
+			maxStates = parseIntArg("--max-states", argv[++i]);
+		} else if (tok === "--max-depth") {
+			maxDepth = parseIntArg("--max-depth", argv[++i]);
+		} else if (tok === "--max-nodes") {
+			maxRenderNodes = parseIntArg("--max-nodes", argv[++i]);
+		} else if (tok === "--deadlock") {
+			checkDeadlock = true;
+		} else if (tok.startsWith("-")) {
+			throw new BloodUsageError(`Unknown option for diff: ${tok}`);
+		} else if (!beforeSpec) {
+			beforeSpec = tok;
+		} else if (!afterSpec) {
+			afterSpec = tok;
+		} else {
+			throw new BloodUsageError(`Unexpected positional argument for diff: ${tok}`);
+		}
+	}
+
+	if (!beforeSpec || !afterSpec) {
+		throw new BloodUsageError("diff requires two arguments: blood-explorer diff <before> <after>");
+	}
+
+	const targetOpts = { bloodBin, packageSubdir: subdir, maxStates, maxDepth, maxRenderNodes, checkDeadlock };
+	const before = await resolveDiffTarget(beforeSpec, targetOpts);
+	const after = await resolveDiffTarget(afterSpec, targetOpts);
+	const diff = diffBundles(before.bundle, after.bundle, {
+		beforeLabel: before.label,
+		afterLabel: after.label,
+	});
+
+	const rendered =
+		format === "markdown"
+			? formatDiffMarkdown(diff)
+			: format === "json"
+				? JSON.stringify(diff, null, 2) + "\n"
+				: formatDiffTerminal(diff);
+
+	if (outPath) {
+		writeOutFile(outPath, rendered);
+	} else {
+		process.stdout.write(rendered);
+	}
+
+	if (htmlPath) {
+		const htmlText = embedBundleInHtml(after.bundle, undefined, diff);
+		writeOutFile(htmlPath, htmlText);
+	}
+
+	return diff.hasRegression ? 1 : 0;
+}
+
 async function main(): Promise<number> {
+	if (process.argv[2] === "diff") {
+		return await runDiffCommand(process.argv.slice(3));
+	}
 	let args: CliArgs;
 	try {
 		args = parseArgs(process.argv.slice(2));

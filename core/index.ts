@@ -36,3 +36,17 @@ export {
 	runBloodScenario,
 	scanBloodPackage,
 } from "./runner.ts";
+export {
+	canonicalEdgeKey,
+	canonicalFieldsKey,
+	diffBundles,
+	formatDiffMarkdown,
+	formatDiffTerminal,
+	resolveDiffTarget,
+	type BundleDiff,
+	type BundleDiffSummary,
+	type DiffEdgeSummary,
+	type ResolveDiffTargetOptions,
+	type ScenarioDiff,
+	type ScenarioDiffStatus,
+} from "./diff.ts";

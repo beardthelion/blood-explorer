@@ -329,6 +329,7 @@
         <div class="hud-group">
           <span id="verdict-badge" class="pill" style="display:none"></span>
           <span id="graph-stats" class="hud-chip" style="display:none"></span>
+          <span id="diff-overlay-chip" class="pill" style="display:none"></span>
         </div>
         <div class="hud-group">
           <button id="trace-only-btn" type="button" style="display:none">Trace Only</button>
@@ -432,6 +433,7 @@
   const elList = $("scenario-list");
   const elBadge = $("verdict-badge");
   const elStats = $("graph-stats");
+  const elDiffChip = $("diff-overlay-chip");
   const elTraceOnly = $("trace-only-btn");
   const elEmpty = $("canvas-empty");
   const elSvg = $("graph-svg");
@@ -497,6 +499,18 @@
   function getActiveResult() {
     if (!state.bundle || !state.selectedScenarioId) return null;
     return state.bundle.results[state.selectedScenarioId] || null;
+  }
+
+  function stableKey(v) {
+    if (v === null || typeof v !== "object") return JSON.stringify(v);
+    if (Array.isArray(v)) return "[" + v.map(stableKey).join(",") + "]";
+    const ks = Object.keys(v).sort();
+    return "{" + ks.map((k) => JSON.stringify(k) + ":" + stableKey(v[k])).join(",") + "}";
+  }
+
+  function getActiveScenarioDiff() {
+    if (!state.diff || !state.selectedScenarioId) return null;
+    return state.diff.scenarios.find((s) => s.id === state.selectedScenarioId) || null;
   }
 
   function selectScenario(id) {
@@ -624,6 +638,16 @@
     const visibleEdges = res.edges.filter((e) => visSet.has(e.from) && visSet.has(e.to) && (!state.onlyTrace || e.onTrace));
 
     elStats.style.display = "inline-block";
+    const scDiff = getActiveScenarioDiff();
+    const addedStateSet = new Set(scDiff && scDiff.addedStateKeys ? scDiff.addedStateKeys : []);
+    const addedEdgeSet = new Set(scDiff && scDiff.addedEdgeKeys ? scDiff.addedEdgeKeys : []);
+    if (scDiff) {
+      elDiffChip.style.display = "inline-block";
+      elDiffChip.className = "pill " + (scDiff.isRegression ? "pill-DIFF-REG" : scDiff.isFixed ? "pill-DIFF-FIX" : "pill-DIFF-CHG");
+      elDiffChip.textContent = "DIFF " + scDiff.status.toUpperCase() + " (+" + scDiff.addedStates.length + "/-" + scDiff.removedStates.length + " states)";
+    } else {
+      elDiffChip.style.display = "none";
+    }
     const dlSummary = res.stats && res.stats.deadlockStates > 0
       ? " | " + res.stats.deadlockStates.toLocaleString() + " deadlock"
       : "";
@@ -723,7 +747,10 @@
       let stroke = "#24384c";
       let glow = "";
       let accent = "#3d6d86";
+      const isAddedNode = addedStateSet.has(stableKey(n.fields));
       if (n.isViolation) { fill = "#1c0812"; stroke = "#ff3d6e"; glow = "url(#glow-trace)"; accent = "#ff5d86"; }
+      else if (isAddedNode) { fill = "#071c15"; stroke = "#00ff9d"; glow = "url(#glow-cyan)"; accent = "#7dffcf"; }
+      else if (n.isDeadlock) { fill = "#1c1208"; stroke = "#ff9436"; glow = ""; accent = "#ffb36b"; }
       else if (n.isInitial) { fill = "#061820"; stroke = "#35dcff"; glow = "url(#glow-cyan)"; accent = "#8becff"; }
       else if (n.onTrace) { fill = "#160910"; stroke = "#ff3d6e"; glow = "url(#glow-trace)"; accent = "#ff7aa2"; }
       if (isActiveStep && !n.isViolation) { stroke = "#ff8fb0"; accent = "#ffd0dc"; }
@@ -885,6 +912,7 @@
 
   function loadBundle(raw) {
     stopPlay();
+    state.diff = (raw && raw.diff && Array.isArray(raw.diff.scenarios)) ? raw.diff : null;
     state.bundle = normalizePayload(raw);
     state.selectedScenarioId = null;
     state.selectedNodeId = null;

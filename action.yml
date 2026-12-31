@@ -1,0 +1,132 @@
+name: Blood Explorer Diff
+description: Compare Blood pkg/verify state graphs between two git refs and post a PR diff summary comment.
+
+inputs:
+  package-dir:
+    description: Path to the Blood package directory relative to the repository root.
+    required: false
+    default: "."
+  base-ref:
+    description: Base git ref or SHA to compare against.
+    required: false
+    default: ""
+  head-ref:
+    description: Head git ref or SHA to compare.
+    required: false
+    default: "HEAD"
+  blood-version:
+    description: Blood release version to install if blood is not already on PATH.
+    required: false
+    default: "0.0.28"
+  blood-sha256:
+    description: Expected SHA-256 checksum for the Blood release tarball.
+    required: false
+    default: "6722f48ec0407017595c0539682077132385607710f1657e3766884a6483365b"
+  node-version:
+    description: Node.js major version (>= 22.18 or 24).
+    required: false
+    default: "24"
+  comment:
+    description: Post or update a sticky PR comment with the Markdown diff summary.
+    required: false
+    default: "true"
+  fail-on-regression:
+    description: Fail the workflow step when a verdict regression or new violation is detected.
+    required: false
+    default: "true"
+  github-token:
+    description: GitHub token with pull-requests:write permission for posting PR comments.
+    required: false
+    default: ${{ github.token }}
+
+outputs:
+  has-regression:
+    description: '"true" if a verdict regression or new violation was detected, otherwise "false".'
+    value: ${{ steps.diff.outputs.has_regression }}
+  markdown-path:
+    description: Path to the generated Markdown diff summary file.
+    value: ${{ steps.diff.outputs.markdown_path }}
+
+runs:
+  using: composite
+  steps:
+    - name: Setup Node.js
+      uses: actions/setup-node@v4
+      with:
+        node-version: ${{ inputs.node-version }}
+
+    - name: Install Blood
+      shell: bash
+      env:
+        BLOOD_VERSION: ${{ inputs.blood-version }}
+        BLOOD_SHA256: ${{ inputs.blood-sha256 }}
+      run: |
+        if command -v blood >/dev/null 2>&1; then
+          blood --version
+          exit 0
+        fi
+        archive="$RUNNER_TEMP/blood.tar.gz"
+        dest="$RUNNER_TEMP/blood"
+        curl -fsSL --retry 3 -o "$archive" "https://github.com/anomalyco/blood/releases/download/v${BLOOD_VERSION}/blood-${BLOOD_VERSION}-linux-x86_64.tar.gz"
+        if [ -n "$BLOOD_SHA256" ]; then
+          echo "${BLOOD_SHA256}  $archive" | sha256sum -c -
+        fi
+        mkdir -p "$dest"
+        tar -xzf "$archive" -C "$dest"
+        echo "$dest" >> "$GITHUB_PATH"
+        "$dest/blood" --version
+
+    - name: Run blood-explorer diff
+      id: diff
+      shell: bash
+      env:
+        ACTION_PATH: ${{ github.action_path }}
+        PKG_DIR: ${{ inputs.package-dir }}
+        INPUT_BASE_REF: ${{ inputs.base-ref }}
+        INPUT_HEAD_REF: ${{ inputs.head-ref }}
+        PR_BASE_SHA: ${{ github.event.pull_request.base.sha }}
+      run: |
+        base_ref="${INPUT_BASE_REF:-${PR_BASE_SHA:-HEAD~1}}"
+        head_ref="${INPUT_HEAD_REF:-HEAD}"
+        out_md="$RUNNER_TEMP/blood-explorer-diff.md"
+        set +e
+        node "$ACTION_PATH/cli/blood-explorer.ts" diff "$base_ref" "$head_ref" \
+          --dir "$PKG_DIR" \
+          --format markdown \
+          --out "$out_md"
+        rc=$?
+        set -e
+        if [ "$rc" -eq 2 ]; then
+          exit 2
+        fi
+        if [ "$rc" -eq 1 ]; then
+          echo "has_regression=true" >> "$GITHUB_OUTPUT"
+        else
+          echo "has_regression=false" >> "$GITHUB_OUTPUT"
+        fi
+        echo "markdown_path=$out_md" >> "$GITHUB_OUTPUT"
+        cat "$out_md" >> "$GITHUB_STEP_SUMMARY"
+
+    - name: Post or update PR comment
+      if: inputs.comment == 'true' && github.event_name == 'pull_request'
+      shell: bash
+      env:
+        GH_TOKEN: ${{ inputs.github-token }}
+        REPO: ${{ github.repository }}
+        PR_NUMBER: ${{ github.event.pull_request.number }}
+        MD_PATH: ${{ steps.diff.outputs.markdown_path }}
+      run: |
+        marker="<!-- blood-explorer-diff -->"
+        existing_id="$(gh api "repos/${REPO}/issues/${PR_NUMBER}/comments" --paginate --jq ".[] | select(.body | contains(\"$marker\")) | .id" | head -n 1)"
+        if [ -n "$existing_id" ]; then
+          gh api --method PATCH "repos/${REPO}/issues/comments/${existing_id}" -F "body=@${MD_PATH}" >/dev/null
+        else
+          gh api --method POST "repos/${REPO}/issues/${PR_NUMBER}/comments" -F "body=@${MD_PATH}" >/dev/null
+        fi
+
+    - name: Fail on regression
+      if: inputs.fail-on-regression == 'true' && steps.diff.outputs.has_regression == 'true'
+      shell: bash
+      run: |
+        echo "::error::blood-explorer diff detected one or more verdict regressions."
+        exit 1

@@ -1,11 +1,11 @@
 {
   "name": "blood-explorer",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "description": "Standalone CLI and offline interactive state-graph viewer for Blood pkg/verify models.",
   "license": "MIT",
   "type": "module",
   "bin": {
-    "blood-explorer": "./cli/blood-explorer.ts"
+    "blood-explorer": "./dist/cli/blood-explorer.js"
   },
   "exports": {
     ".": "./core/index.ts",
@@ -21,6 +21,31 @@
     "test:core": "node --test test/core.test.ts",
     "test:cli": "node --test test/cli.test.ts",
     "test:viewer": "node --test test/viewer.test.ts",
-    "roam:sync": "node roam/sync-core.ts"
-  }
+    "roam:sync": "node roam/sync-core.ts",
+    "build": "node scripts/build-dist.mjs",
+    "prepack": "npm run build"
+  },
+  "files": [
+    "dist/",
+    "core/",
+    "viewer/",
+    "action.yml",
+    "README.md",
+    "SCHEMA.md",
+    "CHANGELOG.md",
+    "LICENSE",
+    "examples/"
+  ],
+  "homepage": "https://beardthelion.github.io/blood-explorer/",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/beardthelion/blood-explorer.git"
+  },
+  "keywords": [
+    "blood",
+    "cli",
+    "formal-verification",
+    "model-checking",
+    "state-graph"
+  ]
 }

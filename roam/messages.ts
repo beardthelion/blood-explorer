@@ -6,5 +6,7 @@ export const messages = bloodExplorerPlugin.messages({
 		view: "Explorer",
 		tickRead: "Read",
 		tickWrite: "Run",
+		cardPinned: "Pinned a counterexample step",
+		cardPinnedStep: (scenario: string, step: number) => `Pinned ${scenario} step ${step}`,
 	},
 });

@@ -135,6 +135,17 @@ Exports any counterexample trace as a JSON action sequence or a starter replay t
 - **URL hash deep links**: `#scenario=<id>&node=<id>&step=<n>` links directly to a specific scenario, state, and trace step in both exported HTML and `--serve` mode.
 - **Deadlock and diff badges**: reachable deadlock states are flagged in the scenario list, HUD stats, and graph; diff overlays highlight added states in green.
 
+## Pi Roam Design Workbench
+
+The optional plugin in `roam/` (plugin version 0.3.0) turns an explorer into a shared design workbench for a Pi Roam room. Everyone with the explorer open sees the same package, verdicts, graph, proposals, pins, and comparison, live, and the session's agents get tools on it.
+
+- **Spec edit proposals**: an agent or editor proposes replacing a piece of text in one top-level `.blood` file. Proposing writes nothing. An editor applies or rejects it; applying re-checks that the text still occurs exactly once and marks the proposal `stale` if the file changed underneath. Paths outside the package are refused.
+- **Re-run `pkg/verify`**: verify one scenario or every discovered scenario.
+- **Pinned counterexample steps**: pin one step of a counterexample, with an optional note, for the room to see.
+- **Side-by-side comparison**: run two scenarios and draw both graphs next to each other, with verdicts, counts, and the actions and fields found on only one side.
+
+See [`roam/README.md`](roam/README.md) for the agent tools, roles, and install steps.
+
 ## Examples
 
 - `examples/token-gate`: single-use invite token race condition vs atomic consume.
@@ -151,7 +162,8 @@ Exports any counterexample trace as a JSON action sequence or a starter replay t
 - `viewer/`: self-contained offline HTML viewer (`index.html`), HTML embedder (`embed.ts`), and React component (`ExplorerView.tsx`).
 - `action.yml`: reusable composite GitHub Action for PR model diffs.
 - `scripts/build-dist.mjs`: zero-dependency build script emitting compiled plain-JS `dist/` for npm / `npx`.
-- `roam/`: thin Pi Roam plugin wrapper reusing `core/` and `viewer/ExplorerView.tsx`.
+- `roam/`: optional Pi Roam plugin (`beardthelion.blood-explorer`) over `core/` and `viewer/ExplorerView.tsx`. It adds a shared design workbench: agents and editors propose edits to `.blood` files, re-run `pkg/verify`, pin counterexample steps, and compare two scenarios side by side. See `roam/README.md`.
+- `examples/`: small self-contained Blood models (`token-gate`, `lock-counter`, `checkout-idempotency`, `lease-failover`, `game-round-loop`, and the dogfood `self-model`).
 - `SCHEMA.md`: versioned JSON schema (`schemaVersion: 1`) and exact `BigInt` serialization rules.
 - `CHANGELOG.md`: release notes.
 
